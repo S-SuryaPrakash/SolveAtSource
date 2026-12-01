@@ -6,6 +6,8 @@ import java.util.UUID;
 
 import javax.crypto.SecretKey;
 
+import jakarta.annotation.PostConstruct;
+
 import org.springframework.stereotype.Service;
 
 import com.example.resolveX.config.JwtProperties;
@@ -27,6 +29,13 @@ public class JwtService {
 
     public JwtService(JwtProperties properties) {
         this.properties = properties;
+    }
+
+    @PostConstruct
+    void validateConfiguration() {
+        signingKey();
+        requiredIssuer();
+        accessTokenExpiresInSeconds();
     }
 
     public String generateAccessToken(User user) {
