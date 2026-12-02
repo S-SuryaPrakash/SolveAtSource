@@ -63,6 +63,9 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.PUT, INCIDENT_ROUTES).hasAnyRole(ADMIN, AGENT)
                         .requestMatchers(HttpMethod.DELETE, INCIDENT_ROUTES).hasRole(ADMIN)
 
+                        // User management.
+                        .requestMatchers("/users/**").hasRole(ADMIN)
+
                         // Deny anything not explicitly granted above.
                         .anyRequest().denyAll())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)

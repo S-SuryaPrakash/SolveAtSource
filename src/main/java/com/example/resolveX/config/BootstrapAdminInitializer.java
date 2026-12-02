@@ -20,7 +20,6 @@ import com.example.resolveX.security.PasswordPolicy;
 public class BootstrapAdminInitializer implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(BootstrapAdminInitializer.class);
-    private static final String HISTORICAL_IMPORT_EMAIL = "system@resolvex.local";
 
     private final BootstrapAdminProperties properties;
     private final UserRepository userRepository;
@@ -49,7 +48,7 @@ public class BootstrapAdminInitializer implements ApplicationRunner {
         String password = requiredPassword(properties.password());
         validate(name, email, password);
 
-        if (HISTORICAL_IMPORT_EMAIL.equals(email)) {
+        if (User.HISTORICAL_IMPORT_EMAIL.equals(email)) {
             throw new IllegalStateException("BOOTSTRAP_ADMIN_EMAIL is reserved for the Historical Import account");
         }
         if (userRepository.existsByEmail(email)) {

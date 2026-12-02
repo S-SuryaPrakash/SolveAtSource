@@ -62,17 +62,6 @@ public class AuthenticationService {
                 jwtService.generateAccessToken(user),
                 BEARER_TOKEN_TYPE,
                 jwtService.accessTokenExpiresInSeconds(),
-                toUserResponse(user));
-    }
-
-    private UserResponse toUserResponse(User user) {
-        return new UserResponse(
-                user.getId(),
-                user.getName(),
-                user.getEmail(),
-                user.getRole(),
-                user.isEnabled(),
-                user.getCreatedAt(),
-                user.getUpdatedAt());
+                UserResponse.from(user));
     }
 }

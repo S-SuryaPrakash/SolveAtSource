@@ -18,6 +18,12 @@ import jakarta.persistence.Table;
 @Table(name = "users")
 public class User {
 
+    /**
+     * Disabled placeholder account created by migration V5 to own incidents recorded before
+     * user accounts existed. It must never be enabled, edited, or used to sign in.
+     */
+    public static final String HISTORICAL_IMPORT_EMAIL = "system@resolvex.local";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
