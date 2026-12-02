@@ -82,6 +82,21 @@ class SecurityAuthorizationTests {
     }
 
     @Test
+    void apiDocumentationDeclaresBearerAuthenticationForProtectedOperationsOnly() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.type").value("http"))
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.bearerFormat").value("JWT"))
+                // Applied globally, so protected operations inherit it...
+                .andExpect(jsonPath("$.security[0].bearerAuth").exists())
+                .andExpect(jsonPath("$.paths['/incidents'].get.security").doesNotExist())
+                // ...and public operations opt out with an empty requirement list.
+                .andExpect(jsonPath("$.paths['/auth/login'].post.security").isEmpty())
+                .andExpect(jsonPath("$.paths['/health'].get.security").isEmpty());
+    }
+
+    @Test
     void loginIsPublic() throws Exception {
         mockMvc.perform(post("/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)

@@ -15,6 +15,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
@@ -31,6 +32,7 @@ public class AuthenticationController {
     }
 
     @PostMapping("/login")
+    @SecurityRequirements // Public: no bearer token required.
     @Operation(summary = "Log in", description = "Validates local credentials and returns a short-lived Bearer access token.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Authentication succeeded", content = @Content(schema = @Schema(implementation = AuthResponse.class))),
