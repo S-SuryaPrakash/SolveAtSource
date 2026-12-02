@@ -1,5 +1,6 @@
 package com.example.resolveX.security;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -24,6 +25,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import com.example.resolveX.entity.UserRole;
+import com.example.resolveX.repository.IncidentRepository;
 import com.example.resolveX.repository.UserRepository;
 import com.example.resolveX.support.TestAccessTokens;
 
@@ -54,6 +56,9 @@ class SecurityAuthorizationTests {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private IncidentRepository incidentRepository;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -150,6 +155,18 @@ class SecurityAuthorizationTests {
     }
 
     @Test
+    void createdIncidentIsAttributedToTheAuthenticatedCaller() throws Exception {
+        long agentId = tokens.user(UserRole.AGENT).getId();
+        long adminId = tokens.user(UserRole.ADMIN).getId();
+
+        long agentIncident = createIncidentAs(UserRole.AGENT);
+        long adminIncident = createIncidentAs(UserRole.ADMIN);
+
+        assertEquals(agentId, createdByUserId(agentIncident));
+        assertEquals(adminId, createdByUserId(adminIncident));
+    }
+
+    @Test
     void agentCannotDeleteIncidents() throws Exception {
         long id = createIncidentAs(UserRole.AGENT);
 
@@ -165,6 +182,11 @@ class SecurityAuthorizationTests {
 
         mockMvc.perform(delete("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.ADMIN)))
                 .andExpect(status().isNoContent());
+    }
+
+    private long createdByUserId(long incidentId) {
+        // createdBy is a lazy proxy; reading its identifier does not require an open session.
+        return incidentRepository.findById(incidentId).orElseThrow().getCreatedBy().getId();
     }
 
     private long createIncidentAs(UserRole role) throws Exception {

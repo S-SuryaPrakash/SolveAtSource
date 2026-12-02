@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.example.resolveX.dto.IncidentRequest;
 import com.example.resolveX.dto.IncidentResponse;
 import com.example.resolveX.dto.PaginatedIncidentResponse;
+import com.example.resolveX.security.JwtPrincipal;
 import com.example.resolveX.service.IncidentService;
 
 @RestController
@@ -71,8 +73,9 @@ public class IncidentController {
             @ApiResponse(responseCode = "200", description = "Incident created", content = @Content(schema = @Schema(implementation = IncidentResponse.class))),
             @ApiResponse(responseCode = "400", description = "Request validation failed", content = @Content)
     })
-    public ResponseEntity<IncidentResponse> createIncident(@Valid @RequestBody IncidentRequest request) {
-        IncidentResponse response = incidentService.createIncident(request);
+    public ResponseEntity<IncidentResponse> createIncident(@Valid @RequestBody IncidentRequest request,
+            @Parameter(hidden = true) @AuthenticationPrincipal JwtPrincipal principal) {
+        IncidentResponse response = incidentService.createIncident(request, principal.userId());
         return ResponseEntity.ok(response);
     }
 

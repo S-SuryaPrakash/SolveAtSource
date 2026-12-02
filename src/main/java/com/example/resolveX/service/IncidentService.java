@@ -29,7 +29,6 @@ import com.example.resolveX.repository.UserRepository;
 public class IncidentService {
 
     private static final int MAX_PAGE_SIZE = 50;
-    private static final String HISTORICAL_IMPORT_EMAIL = "system@resolvex.local";
 
     private final IncidentRepository incidentRepository;
     private final UserRepository userRepository;
@@ -66,14 +65,23 @@ public class IncidentService {
         return toResponse(findIncident(id));
     }
 
-    public IncidentResponse createIncident(IncidentRequest request) {
+    /**
+     * Creates an incident owned by the given user.
+     *
+     * @param creatorUserId the authenticated caller's user ID, taken from the security principal
+     *                      rather than the request body so callers cannot attribute incidents to others
+     */
+    @Transactional
+    public IncidentResponse createIncident(IncidentRequest request, long creatorUserId) {
+        User creator = userRepository.findById(creatorUserId)
+                .orElseThrow(() -> new IllegalStateException("Authenticated user " + creatorUserId + " no longer exists"));
         Incident incident = new Incident(
                 request == null || request.title() == null ? "" : request.title(),
                 request == null || request.description() == null ? "" : request.description(),
                 request == null || request.status() == null ? IncidentStatus.NEW : request.status(),
                 request == null || request.priority() == null ? IncidentPriority.P3_MEDIUM : request.priority(),
                 request == null || request.category() == null || request.category().isBlank() ? "GENERAL" : request.category());
-        incident.setCreatedBy(historicalImportUser());
+        incident.setCreatedBy(creator);
         return toResponse(incidentRepository.save(incident));
     }
 
@@ -97,15 +105,6 @@ public class IncidentService {
         return incidentRepository.findById(id).orElseThrow(() -> new IncidentNotFoundException(id));
     }
 
-    /**
-     * Temporary compatibility owner while the current API remains unauthenticated.
-     * JWT authentication will replace this with the authenticated user before the
-     * incident-creation endpoint becomes protected.
-     */
-    private User historicalImportUser() {
-        return userRepository.findByEmail(HISTORICAL_IMPORT_EMAIL)
-                .orElseThrow(() -> new IllegalStateException("Historical Import user is missing"));
-    }
 
     private void validatePagination(int page, int size) {
         if (page < 0) {
