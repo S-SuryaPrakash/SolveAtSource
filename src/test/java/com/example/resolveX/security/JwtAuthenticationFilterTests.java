@@ -6,12 +6,16 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.Date;
+import java.util.Optional;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -27,7 +31,9 @@ import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
+import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
+import com.example.resolveX.repository.UserRepository;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
@@ -40,6 +46,9 @@ class JwtAuthenticationFilterTests {
     private JwtService jwtService;
 
     @Mock
+    private UserRepository userRepository;
+
+    @Mock
     private AuthenticationEntryPoint authenticationEntryPoint;
 
     @AfterEach
@@ -49,7 +58,7 @@ class JwtAuthenticationFilterTests {
 
     @Test
     void missingAuthorizationHeaderContinuesAnonymously() throws Exception {
-        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwtService, authenticationEntryPoint);
+        JwtAuthenticationFilter filter = filter(authenticationEntryPoint);
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
@@ -58,16 +67,16 @@ class JwtAuthenticationFilterTests {
 
         assertSame(request, chain.getRequest());
         assertNull(SecurityContextHolder.getContext().getAuthentication());
-        verifyNoInteractions(jwtService, authenticationEntryPoint);
+        verifyNoInteractions(jwtService, userRepository, authenticationEntryPoint);
     }
 
     @Test
     void validBearerTokenEstablishesAuthenticatedPrincipalAndRole() throws Exception {
-        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwtService, authenticationEntryPoint);
-        Claims claims = validClaims();
-        when(jwtService.parseAccessToken("signed-token")).thenReturn(claims);
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader("Authorization", "Bearer signed-token");
+        JwtAuthenticationFilter filter = filter(authenticationEntryPoint);
+        when(jwtService.parseAccessToken("signed-token")).thenReturn(validClaims());
+        User user = user(42L, "admin@example.com", UserRole.ADMIN, true);
+        when(userRepository.findById(42L)).thenReturn(Optional.of(user));
+        MockHttpServletRequest request = bearerRequest();
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
 
@@ -87,10 +96,56 @@ class JwtAuthenticationFilterTests {
     }
 
     @Test
+    void currentDatabaseRoleOverridesStaleTokenRole() throws Exception {
+        JwtAuthenticationFilter filter = filter(authenticationEntryPoint);
+        when(jwtService.parseAccessToken("signed-token")).thenReturn(validClaims());
+        User user = user(42L, "admin@example.com", UserRole.VIEWER, true);
+        when(userRepository.findById(42L)).thenReturn(Optional.of(user));
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(bearerRequest(), new MockHttpServletResponse(), chain);
+
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        JwtPrincipal principal = assertInstanceOf(JwtPrincipal.class, authentication.getPrincipal());
+        assertEquals(UserRole.VIEWER, principal.role());
+        assertEquals("ROLE_VIEWER", authentication.getAuthorities().iterator().next().getAuthority());
+    }
+
+    @Test
+    void tokenForDisabledAccountIsRejected() throws Exception {
+        JwtAuthenticationFilter filter = filter(new RestAuthenticationEntryPoint());
+        when(jwtService.parseAccessToken("signed-token")).thenReturn(validClaims());
+        User user = user(42L, "admin@example.com", UserRole.ADMIN, false);
+        when(userRepository.findById(42L)).thenReturn(Optional.of(user));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(bearerRequest(), response, chain);
+
+        assertEquals(401, response.getStatus());
+        assertNull(chain.getRequest());
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @Test
+    void tokenForDeletedAccountIsRejected() throws Exception {
+        JwtAuthenticationFilter filter = filter(authenticationEntryPoint);
+        when(jwtService.parseAccessToken("signed-token")).thenReturn(validClaims());
+        when(userRepository.findById(42L)).thenReturn(Optional.empty());
+        MockHttpServletRequest request = bearerRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        verify(authenticationEntryPoint).commence(same(request), same(response), any());
+        assertNull(chain.getRequest());
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @Test
     void invalidBearerTokenReturnsGenericProblemResponse() throws Exception {
-        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(
-                jwtService,
-                new RestAuthenticationEntryPoint());
+        JwtAuthenticationFilter filter = filter(new RestAuthenticationEntryPoint());
         when(jwtService.parseAccessToken("not-a-token")).thenThrow(new MalformedJwtException("invalid"));
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Authorization", "Bearer not-a-token");
@@ -104,28 +159,47 @@ class JwtAuthenticationFilterTests {
         assertTrue(response.getContentAsString().contains("Authentication is required or the bearer token is invalid"));
         assertFalse(response.getContentAsString().contains("not-a-token"));
         assertNull(SecurityContextHolder.getContext().getAuthentication());
+        verifyNoInteractions(userRepository);
     }
 
     @Test
     void bearerTokenWithMissingRequiredClaimIsRejected() throws Exception {
-        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwtService, authenticationEntryPoint);
+        JwtAuthenticationFilter filter = filter(authenticationEntryPoint);
         Claims claimsWithoutExpiration = Jwts.claims()
                 .subject("42")
                 .add(JwtService.EMAIL_CLAIM, "admin@example.com")
                 .add(JwtService.ROLE_CLAIM, "ADMIN")
                 .build();
         when(jwtService.parseAccessToken("signed-token")).thenReturn(claimsWithoutExpiration);
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader("Authorization", "Bearer signed-token");
+        MockHttpServletRequest request = bearerRequest();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         filter.doFilter(request, response, new MockFilterChain());
 
-        verify(authenticationEntryPoint).commence(
-                org.mockito.ArgumentMatchers.same(request),
-                org.mockito.ArgumentMatchers.same(response),
-                org.mockito.ArgumentMatchers.any());
+        verify(authenticationEntryPoint).commence(same(request), same(response), any());
         assertNull(SecurityContextHolder.getContext().getAuthentication());
+        verifyNoInteractions(userRepository);
+    }
+
+    private JwtAuthenticationFilter filter(AuthenticationEntryPoint entryPoint) {
+        return new JwtAuthenticationFilter(jwtService, userRepository, entryPoint);
+    }
+
+    private MockHttpServletRequest bearerRequest() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer signed-token");
+        return request;
+    }
+
+    private User user(long id, String email, UserRole role, boolean enabled) {
+        User user = mock(User.class);
+        when(user.isEnabled()).thenReturn(enabled);
+        if (enabled) {
+            when(user.getId()).thenReturn(id);
+            when(user.getEmail()).thenReturn(email);
+            when(user.getRole()).thenReturn(role);
+        }
+        return user;
     }
 
     private Claims validClaims() {

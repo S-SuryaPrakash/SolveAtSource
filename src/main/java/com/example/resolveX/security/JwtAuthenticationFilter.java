@@ -14,7 +14,9 @@ import org.springframework.security.web.authentication.WebAuthenticationDetailsS
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
+import com.example.resolveX.repository.UserRepository;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
@@ -23,17 +25,25 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-/** Authenticates requests carrying a valid ResolveX bearer access token. */
+/**
+ * Authenticates requests carrying a valid ResolveX bearer access token.
+ *
+ * <p>The token proves identity only; the account's enabled state, email, and role are reloaded
+ * from the database on every request.</p>
+ */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String BEARER_SCHEME = "Bearer";
 
     private final JwtService jwtService;
+    private final UserRepository userRepository;
     private final AuthenticationEntryPoint authenticationEntryPoint;
 
-    public JwtAuthenticationFilter(JwtService jwtService, AuthenticationEntryPoint authenticationEntryPoint) {
+    public JwtAuthenticationFilter(JwtService jwtService, UserRepository userRepository,
+            AuthenticationEntryPoint authenticationEntryPoint) {
         this.jwtService = jwtService;
+        this.userRepository = userRepository;
         this.authenticationEntryPoint = authenticationEntryPoint;
     }
 
@@ -58,7 +68,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         try {
             Claims claims = jwtService.parseAccessToken(parts[1].trim());
-            JwtPrincipal principal = principalFrom(claims);
+            JwtPrincipal principal = currentPrincipal(userIdFrom(claims));
             UsernamePasswordAuthenticationToken authentication =
                     new UsernamePasswordAuthenticationToken(
                             principal,
@@ -72,12 +82,27 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         } catch (JwtException | IllegalArgumentException exception) {
             reject(request, response, new BadCredentialsException("Invalid bearer token", exception));
             return;
+        } catch (BadCredentialsException exception) {
+            reject(request, response, exception);
+            return;
         }
 
         filterChain.doFilter(request, response);
     }
 
-    private JwtPrincipal principalFrom(Claims claims) {
+    /**
+     * Builds the principal from the current database state rather than the token claims, so that
+     * disabling, deleting, or changing the role of an account takes effect on the very next request.
+     */
+    private JwtPrincipal currentPrincipal(long userId) {
+        User user = userRepository.findById(userId)
+                .filter(User::isEnabled)
+                .orElseThrow(() -> new BadCredentialsException("Bearer token account is unavailable"));
+        return new JwtPrincipal(user.getId(), user.getEmail(), user.getRole());
+    }
+
+    /** Validates the required token claims and returns the user ID from the subject. */
+    private long userIdFrom(Claims claims) {
         String subject = claims.getSubject();
         String email = claims.get(JwtService.EMAIL_CLAIM, String.class);
         String roleClaim = claims.get(JwtService.ROLE_CLAIM, String.class);
@@ -93,8 +118,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             throw new IllegalArgumentException("Invalid access token subject");
         }
 
-        UserRole role = UserRole.valueOf(roleClaim.toUpperCase(Locale.ROOT));
-        return new JwtPrincipal(userId, email, role);
+        // The role claim must still be well formed, but the database role is authoritative.
+        UserRole.valueOf(roleClaim.toUpperCase(Locale.ROOT));
+        return userId;
     }
 
     private void reject(HttpServletRequest request, HttpServletResponse response,
