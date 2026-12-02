@@ -1,5 +1,7 @@
 package com.example.resolveX.exception;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -10,6 +12,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(IncidentNotFoundException.class)
     public ProblemDetail handleIncidentNotFound(IncidentNotFoundException exception) {
@@ -32,19 +36,22 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
+    @ExceptionHandler(InvalidRequestException.class)
+    public ProblemDetail handleInvalidRequest(InvalidRequestException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
+
+    /** Messages from other sources may describe internals, so only a generic detail is returned. */
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail handleIllegalArgument(IllegalArgumentException exception) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
+        log.warn("Rejected request with an unexpected IllegalArgumentException", exception);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid request");
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ProblemDetail handleMalformedRequest(HttpMessageNotReadableException exception) {
-        Throwable cause = exception.getMostSpecificCause();
-        if (cause instanceof IllegalArgumentException illegalArgumentException
-                && illegalArgumentException.getMessage() != null
-                && (illegalArgumentException.getMessage().startsWith("status must be one of:")
-                        || illegalArgumentException.getMessage().startsWith("priority must be one of:"))) {
-            return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, illegalArgumentException.getMessage());
+        if (exception.getMostSpecificCause() instanceof InvalidRequestException invalidRequestException) {
+            return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, invalidRequestException.getMessage());
         }
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Malformed JSON request");
     }

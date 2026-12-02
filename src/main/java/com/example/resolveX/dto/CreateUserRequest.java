@@ -1,6 +1,8 @@
 package com.example.resolveX.dto;
 
 import com.example.resolveX.entity.UserRole;
+import com.example.resolveX.security.PasswordPolicy;
+import com.example.resolveX.validation.MaxUtf8Bytes;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -19,7 +21,8 @@ public record CreateUserRequest(
         String email,
 
         @NotBlank(message = "Password is required")
-        @Size(min = 15, max = 128, message = "Password must be between 15 and 128 characters")
+        @Size(min = PasswordPolicy.MIN_LENGTH, message = "Password must be at least 15 characters")
+        @MaxUtf8Bytes(value = PasswordPolicy.MAX_BYTES, message = "Password must be at most 72 bytes")
         String password,
 
         @NotNull(message = "Role is required")

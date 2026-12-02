@@ -13,6 +13,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.repository.UserRepository;
+import com.example.resolveX.security.PasswordPolicy;
 
 /** Creates the initial ADMIN account only when explicitly enabled by deployment configuration. */
 @Component
@@ -85,8 +86,9 @@ public class BootstrapAdminInitializer implements ApplicationRunner {
         if (email.length() > 320 || !email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
             throw new IllegalStateException("BOOTSTRAP_ADMIN_EMAIL must be a valid email address");
         }
-        if (password.length() < 15 || password.length() > 128) {
-            throw new IllegalStateException("BOOTSTRAP_ADMIN_PASSWORD must be between 15 and 128 characters");
+        if (password.length() < PasswordPolicy.MIN_LENGTH || PasswordPolicy.exceedsMaxBytes(password)) {
+            throw new IllegalStateException("BOOTSTRAP_ADMIN_PASSWORD must be at least "
+                    + PasswordPolicy.MIN_LENGTH + " characters and at most " + PasswordPolicy.MAX_BYTES + " bytes");
         }
     }
 }

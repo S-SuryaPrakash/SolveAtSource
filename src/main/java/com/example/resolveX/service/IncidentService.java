@@ -21,6 +21,7 @@ import com.example.resolveX.entity.IncidentPriority;
 import com.example.resolveX.entity.IncidentStatus;
 import com.example.resolveX.entity.User;
 import com.example.resolveX.exception.IncidentNotFoundException;
+import com.example.resolveX.exception.InvalidRequestException;
 import com.example.resolveX.repository.IncidentRepository;
 import com.example.resolveX.repository.UserRepository;
 
@@ -108,13 +109,13 @@ public class IncidentService {
 
     private void validatePagination(int page, int size) {
         if (page < 0) {
-            throw new IllegalArgumentException("Page number must be greater than or equal to 0");
+            throw new InvalidRequestException("Page number must be greater than or equal to 0");
         }
         if (size <= 0) {
-            throw new IllegalArgumentException("Page size must be greater than 0");
+            throw new InvalidRequestException("Page size must be greater than 0");
         }
         if (size > MAX_PAGE_SIZE) {
-            throw new IllegalArgumentException("Page size must not exceed 50");
+            throw new InvalidRequestException("Page size must not exceed 50");
         }
     }
 
@@ -139,7 +140,7 @@ public class IncidentService {
 
     private Sort.Direction parseSortDirection(String sortDirection) {
         return Sort.Direction.fromOptionalString(sortDirection)
-                .orElseThrow(() -> new IllegalArgumentException("sortDirection must be either asc or desc"));
+                .orElseThrow(() -> new InvalidRequestException("sortDirection must be either asc or desc"));
     }
 
     private List<IncidentGroupResponse> groupIncidents(List<IncidentResponse> incidentsToGroup, String groupBy) {
@@ -173,8 +174,8 @@ public class IncidentService {
         };
     }
 
-    private IllegalArgumentException unsupportedField(String parameterName) {
-        return new IllegalArgumentException(parameterName
+    private InvalidRequestException unsupportedField(String parameterName) {
+        return new InvalidRequestException(parameterName
                 + " must be one of: id, title, description, status, priority, category, createdAt, updatedAt");
     }
 

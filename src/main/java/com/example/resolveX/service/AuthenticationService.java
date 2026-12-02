@@ -1,6 +1,8 @@
 package com.example.resolveX.service;
 
 import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -13,6 +15,7 @@ import com.example.resolveX.entity.User;
 import com.example.resolveX.exception.InvalidCredentialsException;
 import com.example.resolveX.repository.UserRepository;
 import com.example.resolveX.security.JwtService;
+import com.example.resolveX.security.PasswordPolicy;
 
 /** Authenticates local users and creates short-lived access tokens. */
 @Service
@@ -24,20 +27,34 @@ public class AuthenticationService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
 
+    /**
+     * Hash of a random value that no one knows. Unknown emails are checked against it so that every
+     * failed login performs the same slow hash comparison and response timing does not reveal
+     * which emails have accounts.
+     */
+    private final String unknownUserPasswordHash;
+
     public AuthenticationService(UserRepository userRepository, PasswordEncoder passwordEncoder,
             JwtService jwtService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.unknownUserPasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
     @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest request) {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(InvalidCredentialsException::new);
+        String password = request.password();
+        Optional<User> account = userRepository.findByEmail(email);
 
-        if (!user.isEnabled() || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        // Always run the hash comparison, even when the outcome is already known, to keep timing uniform.
+        boolean passwordMatches = passwordEncoder.matches(
+                password,
+                account.map(User::getPasswordHash).orElse(unknownUserPasswordHash));
+
+        User user = account.orElse(null);
+        if (user == null || !user.isEnabled() || !passwordMatches || PasswordPolicy.exceedsMaxBytes(password)) {
             throw new InvalidCredentialsException();
         }
 
