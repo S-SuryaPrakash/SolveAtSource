@@ -1,12 +1,23 @@
 package com.example.resolveX;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import com.example.resolveX.entity.UserRole;
+import com.example.resolveX.repository.UserRepository;
+import com.example.resolveX.security.JwtService;
+import com.example.resolveX.support.TestAccessTokens;
+
+import jakarta.servlet.Filter;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -21,7 +32,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
-@AutoConfigureMockMvc
 @Testcontainers
 class ResolveXApplicationTests {
 	@Container
@@ -35,7 +45,32 @@ class ResolveXApplicationTests {
 	}
 
 	@Autowired
+	private WebApplicationContext context;
+
+	@Autowired
+	@Qualifier("springSecurityFilterChain")
+	private Filter springSecurityFilterChain;
+
+	@Autowired
+	private UserRepository userRepository;
+
+	@Autowired
+	private PasswordEncoder passwordEncoder;
+
+	@Autowired
+	private JwtService jwtService;
+
+	/** Sends an ADMIN bearer token by default; role-specific rules are covered by SecurityAuthorizationTests. */
 	private MockMvc mockMvc;
+
+	@BeforeEach
+	void authenticateAsAdmin() {
+		String adminToken = new TestAccessTokens(userRepository, passwordEncoder, jwtService).bearer(UserRole.ADMIN);
+		mockMvc = MockMvcBuilders.webAppContextSetup(context)
+				.addFilters(springSecurityFilterChain)
+				.defaultRequest(get("/").header(HttpHeaders.AUTHORIZATION, adminToken))
+				.build();
+	}
 
 	@Test
 	void contextLoads() {
