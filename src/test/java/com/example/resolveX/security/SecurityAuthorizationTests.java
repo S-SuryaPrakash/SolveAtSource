@@ -20,10 +20,12 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.repository.IncidentRepository;
 import com.example.resolveX.repository.UserRepository;
@@ -199,13 +201,152 @@ class SecurityAuthorizationTests {
                 .andExpect(status().isNoContent());
     }
 
+    // --- Assignment and object-level authorization ---
+
+    @Test
+    void incidentResponseExposesCreatorAndAssignee() throws Exception {
+        User agent = tokens.user(UserRole.AGENT);
+
+        mockMvc.perform(post("/incidents").header(HttpHeaders.AUTHORIZATION, tokens.bearer(agent))
+                .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.createdBy.id").value(agent.getId()))
+                .andExpect(jsonPath("$.createdBy.name").value(agent.getName()))
+                .andExpect(jsonPath("$.createdBy.email").doesNotExist())
+                .andExpect(jsonPath("$.assignedTo.id").value(agent.getId()));
+    }
+
+    @Test
+    void incidentCreatedByAdminStartsUnassigned() throws Exception {
+        long id = createIncidentAs(UserRole.ADMIN);
+
+        mockMvc.perform(get("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.VIEWER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedTo").isEmpty());
+    }
+
+    @Test
+    void agentCannotUpdateIncidentAssignedToAnotherAgent() throws Exception {
+        User otherAgent = tokens.user(UserRole.AGENT, "other-agent");
+        long id = createIncidentAs(tokens.bearer(otherAgent));
+
+        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.AGENT))
+                .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        assertEquals(otherAgent.getId(), assignedToUserId(id));
+    }
+
+    @Test
+    void agentUpdatingUnassignedIncidentClaimsIt() throws Exception {
+        long id = createIncidentAs(UserRole.ADMIN);
+
+        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.AGENT))
+                .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedTo.id").value(tokens.user(UserRole.AGENT).getId()));
+    }
+
+    @Test
+    void adminCanUpdateAnyIncidentWithoutTakingItOver() throws Exception {
+        User agent = tokens.user(UserRole.AGENT);
+        long id = createIncidentAs(tokens.bearer(agent));
+
+        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.ADMIN))
+                .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedTo.id").value(agent.getId()));
+    }
+
+    @Test
+    void agentCanClaimUnassignedIncidentAndReleaseIt() throws Exception {
+        User agent = tokens.user(UserRole.AGENT);
+        long id = createIncidentAs(UserRole.ADMIN);
+
+        assign(id, agent.getId(), tokens.bearer(agent))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedTo.id").value(agent.getId()));
+        assign(id, null, tokens.bearer(agent))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedTo").isEmpty());
+    }
+
+    @Test
+    void agentCannotTakeOrHandOffOtherAssignments() throws Exception {
+        User agent = tokens.user(UserRole.AGENT);
+        User otherAgent = tokens.user(UserRole.AGENT, "other-agent");
+        long othersIncident = createIncidentAs(tokens.bearer(otherAgent));
+        long ownIncident = createIncidentAs(tokens.bearer(agent));
+        long unassigned = createIncidentAs(UserRole.ADMIN);
+
+        // Taking or unassigning someone else's incident.
+        assign(othersIncident, agent.getId(), tokens.bearer(agent)).andExpect(status().isForbidden());
+        assign(othersIncident, null, tokens.bearer(agent)).andExpect(status().isForbidden());
+        // Handing their own incident, or an unassigned one, to another user is a supervisor's call.
+        assign(ownIncident, otherAgent.getId(), tokens.bearer(agent)).andExpect(status().isForbidden());
+        assign(unassigned, otherAgent.getId(), tokens.bearer(agent)).andExpect(status().isForbidden());
+
+        assertEquals(otherAgent.getId(), assignedToUserId(othersIncident));
+        assertEquals(agent.getId(), assignedToUserId(ownIncident));
+        assertEquals(null, assignedToUserId(unassigned));
+    }
+
+    @Test
+    void adminCanReassignIncidentToAnotherAgent() throws Exception {
+        User otherAgent = tokens.user(UserRole.AGENT, "other-agent");
+        long id = createIncidentAs(UserRole.AGENT);
+
+        assign(id, otherAgent.getId(), tokens.bearer(UserRole.ADMIN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedTo.id").value(otherAgent.getId()));
+    }
+
+    @Test
+    void incidentsCanOnlyBeAssignedToEnabledAdminsOrAgents() throws Exception {
+        User disabledAgent = tokens.user(UserRole.AGENT, "disabled-agent");
+        disabledAgent.setEnabled(false);
+        userRepository.save(disabledAgent);
+        long id = createIncidentAs(UserRole.ADMIN);
+        String admin = tokens.bearer(UserRole.ADMIN);
+
+        assign(id, tokens.user(UserRole.VIEWER).getId(), admin)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Assignee must be an enabled ADMIN or AGENT account"));
+        assign(id, disabledAgent.getId(), admin).andExpect(status().isBadRequest());
+        assign(id, Long.MAX_VALUE, admin).andExpect(status().isBadRequest());
+        assign(id, tokens.user(UserRole.ADMIN).getId(), admin).andExpect(status().isOk());
+    }
+
+    @Test
+    void viewerCannotAssignIncidents() throws Exception {
+        long id = createIncidentAs(UserRole.ADMIN);
+        User viewer = tokens.user(UserRole.VIEWER);
+
+        assign(id, viewer.getId(), tokens.bearer(viewer)).andExpect(status().isForbidden());
+    }
+
+    private ResultActions assign(long incidentId, Long assigneeId, String bearer)
+            throws Exception {
+        return mockMvc.perform(put("/incidents/" + incidentId + "/assignee").header(HttpHeaders.AUTHORIZATION, bearer)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"assigneeId\":" + assigneeId + "}"));
+    }
+
+    private Long assignedToUserId(long incidentId) {
+        User assignee = incidentRepository.findById(incidentId).orElseThrow().getAssignedTo();
+        return assignee == null ? null : assignee.getId();
+    }
+
     private long createdByUserId(long incidentId) {
         // createdBy is a lazy proxy; reading its identifier does not require an open session.
         return incidentRepository.findById(incidentId).orElseThrow().getCreatedBy().getId();
     }
 
     private long createIncidentAs(UserRole role) throws Exception {
-        String body = mockMvc.perform(post("/incidents").header(HttpHeaders.AUTHORIZATION, tokens.bearer(role))
+        return createIncidentAs(tokens.bearer(role));
+    }
+
+    private long createIncidentAs(String bearer) throws Exception {
+        String body = mockMvc.perform(post("/incidents").header(HttpHeaders.AUTHORIZATION, bearer)
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();

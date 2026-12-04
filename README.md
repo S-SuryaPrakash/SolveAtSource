@@ -282,7 +282,7 @@ incident-management team:
 | Role | Purpose | What it must not do |
 | --- | --- | --- |
 | `ADMIN` | Platform administrator and incident supervisor. Manages users and all incidents. | Should not bypass audit logging or database controls. |
-| `AGENT` | Operational responder. Creates incidents and works on incidents assigned to them. | Must not manage users, change roles, delete incidents, or update another agent's assignment. |
+| `AGENT` | Operational responder. Creates incidents (assigned to them automatically), works on incidents assigned to them, and claims unassigned ones. | Must not manage users, change roles, delete incidents, update another agent's incident, or reassign incidents to other users. |
 | `VIEWER` | Stakeholder, requester, or observer. Can read incident data. | Must not create, update, assign, delete, or manage users. |
 
 This model applies the least-privilege and deny-by-default principles recommended
@@ -291,16 +291,17 @@ by OWASP. New endpoints must be denied unless an explicit rule grants access.
 
 ### 5.2 Permission matrix
 
-`Own/assigned` means the AGENT is the current `assigned_to_user_id`. `Any` means
-the role can act on every incident.
+`Own/assigned` means the AGENT is the current `assigned_to_user_id`; updating an
+unassigned incident assigns it to the AGENT (a claim). `Any` means the role can
+act on every incident. Assignment changes use `PUT /incidents/{id}/assignee`.
 
 | Capability | ADMIN | AGENT | VIEWER |
 | --- | --- | --- | --- |
 | Sign in | Yes | Yes | Yes |
 | List and read incidents | Any | Any | Any |
 | Create an incident | Yes | Yes | No |
-| Update incident content/status/priority | Any | Own/assigned | No |
-| Assign or reassign an incident | Any | No | No |
+| Update incident content/status/priority | Any | Own/assigned or unassigned (claims it) | No |
+| Assign or reassign an incident | Any enabled ADMIN/AGENT | Claim unassigned; release own | No |
 | Delete an incident | Any | No | No |
 | Create users | Yes | No | No |
 | Enable/disable users | Yes | No | No |

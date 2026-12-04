@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.resolveX.dto.IncidentAssignmentRequest;
 import com.example.resolveX.dto.IncidentRequest;
 import com.example.resolveX.dto.IncidentResponse;
 import com.example.resolveX.dto.PaginatedIncidentResponse;
@@ -75,19 +76,37 @@ public class IncidentController {
     })
     public ResponseEntity<IncidentResponse> createIncident(@Valid @RequestBody IncidentRequest request,
             @Parameter(hidden = true) @AuthenticationPrincipal JwtPrincipal principal) {
-        IncidentResponse response = incidentService.createIncident(request, principal.userId());
+        IncidentResponse response = incidentService.createIncident(request, principal);
         return ResponseEntity.ok(response);
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Update an incident")
+    @Operation(summary = "Update an incident",
+            description = "ADMIN: any incident. AGENT: incidents assigned to them, or unassigned incidents, which are then assigned to them.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Incident updated"),
             @ApiResponse(responseCode = "400", description = "Request validation failed", content = @Content),
+            @ApiResponse(responseCode = "403", description = "Incident is assigned to another user", content = @Content),
             @ApiResponse(responseCode = "404", description = "Incident not found", content = @Content)
     })
-    public IncidentResponse updateIncident(@PathVariable Long id, @Valid @RequestBody IncidentRequest request) {
-        return incidentService.updateIncident(id, request);
+    public IncidentResponse updateIncident(@PathVariable Long id, @Valid @RequestBody IncidentRequest request,
+            @Parameter(hidden = true) @AuthenticationPrincipal JwtPrincipal principal) {
+        return incidentService.updateIncident(id, request, principal);
+    }
+
+    @PutMapping("/{id}/assignee")
+    @Operation(summary = "Assign, claim, or unassign an incident",
+            description = "ADMIN: assign to any enabled ADMIN or AGENT, or unassign (assigneeId null). "
+                    + "AGENT: claim an unassigned incident (assigneeId = own ID) or release one assigned to them.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Assignment updated"),
+            @ApiResponse(responseCode = "400", description = "Assignee is not an enabled ADMIN or AGENT", content = @Content),
+            @ApiResponse(responseCode = "403", description = "Caller may not make this assignment", content = @Content),
+            @ApiResponse(responseCode = "404", description = "Incident not found", content = @Content)
+    })
+    public IncidentResponse assignIncident(@PathVariable Long id, @RequestBody IncidentAssignmentRequest request,
+            @Parameter(hidden = true) @AuthenticationPrincipal JwtPrincipal principal) {
+        return incidentService.assignIncident(id, request.assigneeId(), principal);
     }
 
     @DeleteMapping("/{id}")

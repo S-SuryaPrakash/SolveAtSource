@@ -12,14 +12,9 @@ public record IncidentResponse(
         IncidentStatus status,
         IncidentPriority priority,
         String category,
+        UserSummary createdBy,
+        UserSummary assignedTo,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
-    public IncidentResponse(Long id, String description, IncidentPriority priority, String category) {
-        this(id, null, description, null, priority, category, null, null);
-    }
-
-    public IncidentResponse(Long id, String title, String description, IncidentStatus status, IncidentPriority priority, String category) {
-        this(id, title, description, status, priority, category, null, null);
-    }
 }

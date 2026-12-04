@@ -9,6 +9,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,14 +17,17 @@ import com.example.resolveX.dto.IncidentGroupResponse;
 import com.example.resolveX.dto.IncidentRequest;
 import com.example.resolveX.dto.IncidentResponse;
 import com.example.resolveX.dto.PaginatedIncidentResponse;
+import com.example.resolveX.dto.UserSummary;
 import com.example.resolveX.entity.Incident;
 import com.example.resolveX.entity.IncidentPriority;
 import com.example.resolveX.entity.IncidentStatus;
 import com.example.resolveX.entity.User;
+import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.exception.IncidentNotFoundException;
 import com.example.resolveX.exception.InvalidRequestException;
 import com.example.resolveX.repository.IncidentRepository;
 import com.example.resolveX.repository.UserRepository;
+import com.example.resolveX.security.JwtPrincipal;
 
 @Service
 public class IncidentService {
@@ -66,15 +70,15 @@ public class IncidentService {
     }
 
     /**
-     * Creates an incident owned by the given user.
+     * Creates an incident attributed to the caller. An AGENT's incident is assigned to them so it
+     * has an owner from the start; an ADMIN's stays unassigned until it is explicitly assigned.
      *
-     * @param creatorUserId the authenticated caller's user ID, taken from the security principal
-     *                      rather than the request body so callers cannot attribute incidents to others
+     * @param actor the authenticated caller, taken from the security principal rather than the
+     *              request body so callers cannot attribute incidents to others
      */
     @Transactional
-    public IncidentResponse createIncident(IncidentRequest request, long creatorUserId) {
-        User creator = userRepository.findById(creatorUserId)
-                .orElseThrow(() -> new IllegalStateException("Authenticated user " + creatorUserId + " no longer exists"));
+    public IncidentResponse createIncident(IncidentRequest request, JwtPrincipal actor) {
+        User creator = currentUser(actor);
         Incident incident = new Incident(
                 request == null || request.title() == null ? "" : request.title(),
                 request == null || request.description() == null ? "" : request.description(),
@@ -82,18 +86,55 @@ public class IncidentService {
                 request == null || request.priority() == null ? IncidentPriority.P3_MEDIUM : request.priority(),
                 request == null || request.category() == null || request.category().isBlank() ? "GENERAL" : request.category());
         incident.setCreatedBy(creator);
+        if (actor.role() == UserRole.AGENT) {
+            incident.setAssignedTo(creator);
+        }
         return toResponse(incidentRepository.save(incident));
     }
 
+    /**
+     * Updates an incident's content. An ADMIN may update any incident. An AGENT may update an
+     * incident assigned to them, or an unassigned one, which they thereby claim; incidents assigned
+     * to someone else are rejected with 403.
+     */
     @Transactional
-    public IncidentResponse updateIncident(Long id, IncidentRequest request) {
-        Incident existing = findIncident(id);
+    public IncidentResponse updateIncident(Long id, IncidentRequest request, JwtPrincipal actor) {
+        Incident existing = lockIncident(id);
+        if (actor.role() != UserRole.ADMIN) {
+            if (existing.getAssignedTo() == null) {
+                existing.setAssignedTo(currentUser(actor));
+            } else if (!isAssignedTo(existing, actor)) {
+                throw new AccessDeniedException("Incident " + id + " is assigned to another user");
+            }
+        }
         existing.setTitle(request == null || request.title() == null ? existing.getTitle() : request.title());
         existing.setDescription(request == null || request.description() == null ? existing.getDescription() : request.description());
         existing.setStatus(request == null || request.status() == null ? existing.getStatus() : request.status());
         existing.setPriority(request == null || request.priority() == null ? existing.getPriority() : request.priority());
         existing.setCategory(request == null || request.category() == null || request.category().isBlank() ? existing.getCategory() : request.category());
         return toResponse(incidentRepository.save(existing));
+    }
+
+    /**
+     * Changes an incident's assignee ({@code null} unassigns it).
+     *
+     * <p>An ADMIN may assign any incident to any enabled ADMIN or AGENT. An AGENT may only claim an
+     * unassigned incident for themselves or release an incident assigned to them; reassigning
+     * someone else's incident requires an ADMIN.</p>
+     */
+    @Transactional
+    public IncidentResponse assignIncident(Long id, Long assigneeId, JwtPrincipal actor) {
+        Incident incident = lockIncident(id);
+        if (actor.role() != UserRole.ADMIN) {
+            boolean claimingUnassigned = incident.getAssignedTo() == null && actor.userId().equals(assigneeId);
+            boolean changingOwnAssignment = isAssignedTo(incident, actor)
+                    && (assigneeId == null || actor.userId().equals(assigneeId));
+            if (!claimingUnassigned && !changingOwnAssignment) {
+                throw new AccessDeniedException("Agents may only claim unassigned incidents or release their own");
+            }
+        }
+        incident.setAssignedTo(assigneeId == null ? null : assignableUser(assigneeId));
+        return toResponse(incidentRepository.save(incident));
     }
 
     @Transactional
@@ -103,6 +144,28 @@ public class IncidentService {
 
     private Incident findIncident(Long id) {
         return incidentRepository.findById(id).orElseThrow(() -> new IncidentNotFoundException(id));
+    }
+
+    private Incident lockIncident(Long id) {
+        return incidentRepository.lockById(id).orElseThrow(() -> new IncidentNotFoundException(id));
+    }
+
+    private User currentUser(JwtPrincipal actor) {
+        return userRepository.findById(actor.userId())
+                .orElseThrow(() -> new IllegalStateException("Authenticated user " + actor.userId() + " no longer exists"));
+    }
+
+    private static boolean isAssignedTo(Incident incident, JwtPrincipal actor) {
+        // Reading the identifier of a lazy association does not trigger a load.
+        return incident.getAssignedTo() != null && actor.userId().equals(incident.getAssignedTo().getId());
+    }
+
+    /** Only enabled accounts that can work on incidents may be assigned them. */
+    private User assignableUser(Long userId) {
+        return userRepository.findById(userId)
+                .filter(User::isEnabled)
+                .filter(user -> user.getRole() == UserRole.ADMIN || user.getRole() == UserRole.AGENT)
+                .orElseThrow(() -> new InvalidRequestException("Assignee must be an enabled ADMIN or AGENT account"));
     }
 
 
@@ -186,6 +249,8 @@ public class IncidentService {
                 incident.getStatus(),
                 incident.getPriority(),
                 incident.getCategory(),
+                UserSummary.from(incident.getCreatedBy()),
+                UserSummary.from(incident.getAssignedTo()),
                 incident.getCreatedAt(),
                 incident.getUpdatedAt());
     }

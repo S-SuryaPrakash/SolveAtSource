@@ -27,9 +27,19 @@ public final class TestAccessTokens {
         return "Bearer " + jwtService.generateAccessToken(user(role));
     }
 
+    /** Returns an {@code Authorization} header value for the given account. */
+    public String bearer(User user) {
+        return "Bearer " + jwtService.generateAccessToken(user);
+    }
+
     public User user(UserRole role) {
-        String email = role.name().toLowerCase(Locale.ROOT) + "@test.resolvex.local";
+        return user(role, role.name().toLowerCase(Locale.ROOT));
+    }
+
+    /** Returns a distinct test account per name, e.g. a second AGENT for cross-user checks. */
+    public User user(UserRole role, String name) {
+        String email = name.toLowerCase(Locale.ROOT) + "@test.resolvex.local";
         return userRepository.findByEmail(email).orElseGet(() -> userRepository.save(
-                new User("Test " + role.name(), email, passwordEncoder.encode("test-password-" + role.name()), role)));
+                new User("Test " + name, email, passwordEncoder.encode("test-password-" + name), role)));
     }
 }
