@@ -511,9 +511,8 @@ Rules:
 
 Production follow-ups:
 
-- Run the application with a database role that has only `INSERT` and `SELECT`
-  on `audit_events`, so the table owner (used for migrations) is the only
-  account able to disable the triggers.
+- ~~Run the application with a database role that has only `INSERT` and
+  `SELECT` on `audit_events`.~~ Done; see section 10.1.
 - Behind a reverse proxy, configure `server.forward-headers-strategy` so
   `client_ip` reflects the real client.
 - Decide a retention period (for example, at least one year) and archive
@@ -649,9 +648,45 @@ Requirements:
   deployment. Bearer tokens and passwords must never cross public networks over
   plain HTTP.
 - Do not expose PostgreSQL's port publicly in a production network unless there
-  is a tightly controlled operational requirement.
+  is a tightly controlled operational requirement. Docker Compose publishes it
+  on `127.0.0.1` only, for local tools.
 - Run the application database user with only the rights ResolveX needs; it
-  should not be a PostgreSQL superuser.
+  must not be a PostgreSQL superuser (section 10.1).
+
+### 10.1 Database accounts
+
+ResolveX uses three PostgreSQL accounts, each with only the rights it needs:
+
+| Account | Used by | Rights |
+| --- | --- | --- |
+| `POSTGRES_USER` (superuser) | Administrators only | Everything. Never given to the application container. |
+| `DB_MIGRATION_USER` (`resolvex_migrator`) | Flyway, while migrating | Owns the schema and all tables. Not a superuser. |
+| `DB_APP_USER` (`resolvex_app`) | The running application | Read/write `incidents` and `users`; only `INSERT` and `SELECT` on `audit_events`; no access to `flyway_schema_history`; cannot create or alter tables. |
+
+Because the application account does not own `audit_events`, it can neither
+modify audit rows (no privilege) nor disable the append-only triggers (only the
+owner can). `DatabaseRolesTests` verifies this against the real setup script.
+
+`docker/postgres/init/10-create-app-roles.sh` creates both accounts. The postgres
+image runs it automatically on a fresh data volume. For an existing volume, add
+the `DB_*` settings to `.env` (see `.env.example`), then run it once and restart
+the application; the script is idempotent and transfers existing tables to the
+migration owner:
+
+```bash
+docker compose up -d postgres
+docker compose exec postgres sh /docker-entrypoint-initdb.d/10-create-app-roles.sh
+docker compose up -d --build app
+```
+
+(In Git Bash on Windows, prefix the `exec` command with `MSYS_NO_PATHCONV=1`.)
+
+On a managed database (for example, a cloud PostgreSQL service), a DBA creates
+the same two accounts with the same grants, and the application is configured
+through `SPRING_FLYWAY_USER`/`SPRING_FLYWAY_PASSWORD` and
+`SPRING_DATASOURCE_USERNAME`/`SPRING_DATASOURCE_PASSWORD`. Running the
+application outside Docker with only `POSTGRES_USER` set still works for local
+development, but uses a single account.
 
 ## 11. Implementation Plan
 
