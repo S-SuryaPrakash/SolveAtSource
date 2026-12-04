@@ -6,7 +6,6 @@ import java.util.UUID;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import com.example.resolveX.dto.AuthResponse;
 import com.example.resolveX.dto.LoginRequest;
@@ -44,7 +43,12 @@ public class AuthenticationService {
         this.unknownUserPasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
-    @Transactional(readOnly = true)
+    /**
+     * Deliberately not {@code @Transactional}: a surrounding transaction would hold a pooled database
+     * connection through the slow password hash and then wait for a second one to write the audit
+     * event, so a burst of concurrent logins could exhaust the pool and stall every endpoint. The
+     * account lookup and the audit write each use their own short transaction instead.
+     */
     public AuthResponse login(LoginRequest request) {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
         String password = request.password();
