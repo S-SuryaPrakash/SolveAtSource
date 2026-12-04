@@ -26,6 +26,7 @@ public class AuthenticationService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final AuditService auditService;
 
     /**
      * Hash of a random value that no one knows. Unknown emails are checked against it so that every
@@ -35,10 +36,11 @@ public class AuthenticationService {
     private final String unknownUserPasswordHash;
 
     public AuthenticationService(UserRepository userRepository, PasswordEncoder passwordEncoder,
-            JwtService jwtService) {
+            JwtService jwtService, AuditService auditService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.auditService = auditService;
         this.unknownUserPasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
@@ -54,9 +56,16 @@ public class AuthenticationService {
                 account.map(User::getPasswordHash).orElse(unknownUserPasswordHash));
 
         User user = account.orElse(null);
-        if (user == null || !user.isEnabled() || !passwordMatches || PasswordPolicy.exceedsMaxBytes(password)) {
+        AuditService.LoginFailureReason failure = user == null ? AuditService.LoginFailureReason.UNKNOWN_EMAIL
+                : !user.isEnabled() ? AuditService.LoginFailureReason.ACCOUNT_DISABLED
+                : !passwordMatches || PasswordPolicy.exceedsMaxBytes(password) ? AuditService.LoginFailureReason.INVALID_PASSWORD
+                : null;
+        if (failure != null) {
+            // The caller always gets the same generic error; only the audit log records why.
+            auditService.recordLoginFailed(email, user, failure);
             throw new InvalidCredentialsException();
         }
+        auditService.recordLoginSucceeded(user);
 
         return new AuthResponse(
                 jwtService.generateAccessToken(user),

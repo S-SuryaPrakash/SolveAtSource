@@ -68,6 +68,9 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/users/assignable").hasAnyRole(ADMIN, INCIDENT_MANAGER)
                         .requestMatchers("/users/**").hasRole(ADMIN)
 
+                        // Audit log (read-only).
+                        .requestMatchers(HttpMethod.GET, "/audit-events").hasRole(ADMIN)
+
                         // Deny anything not explicitly granted above.
                         .anyRequest().denyAll())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)

@@ -10,10 +10,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import com.example.resolveX.entity.AuditAction;
 import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.repository.UserRepository;
 import com.example.resolveX.security.PasswordPolicy;
+import com.example.resolveX.service.AuditService;
+import com.example.resolveX.service.AuditSnapshots;
 
 /** Creates the initial ADMIN account only when explicitly enabled by deployment configuration. */
 @Component
@@ -24,12 +27,14 @@ public class BootstrapAdminInitializer implements ApplicationRunner {
     private final BootstrapAdminProperties properties;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AuditService auditService;
 
     public BootstrapAdminInitializer(BootstrapAdminProperties properties, UserRepository userRepository,
-            PasswordEncoder passwordEncoder) {
+            PasswordEncoder passwordEncoder, AuditService auditService) {
         this.properties = properties;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.auditService = auditService;
     }
 
     @Override
@@ -56,7 +61,9 @@ public class BootstrapAdminInitializer implements ApplicationRunner {
         }
 
         User admin = new User(name, email, passwordEncoder.encode(password), UserRole.ADMIN);
-        userRepository.save(admin);
+        admin = userRepository.save(admin);
+        // No authenticated caller at startup, so the event is recorded with a system (empty) actor.
+        auditService.record(AuditAction.USER_CREATED, admin.getId(), null, AuditSnapshots.of(admin));
         log.info("Created the initial ADMIN account for {}", email);
     }
 

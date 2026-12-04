@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -40,6 +41,9 @@ class AuthenticationServiceTests {
     @Mock
     private JwtService jwtService;
 
+    @Mock
+    private AuditService auditService;
+
     private PasswordEncoder passwordEncoder;
     private AuthenticationService authenticationService;
 
@@ -47,7 +51,7 @@ class AuthenticationServiceTests {
     void setUp() {
         // Low cost factor keeps the tests fast; the behaviour under test does not depend on it.
         passwordEncoder = spy(new BCryptPasswordEncoder(4));
-        authenticationService = new AuthenticationService(userRepository, passwordEncoder, jwtService);
+        authenticationService = new AuthenticationService(userRepository, passwordEncoder, jwtService, auditService);
     }
 
     @Test
@@ -63,6 +67,7 @@ class AuthenticationServiceTests {
         assertEquals("Bearer", response.tokenType());
         assertEquals(1800L, response.expiresInSeconds());
         assertEquals(EMAIL, response.user().email());
+        verify(auditService).recordLoginSucceeded(user);
     }
 
     @Test
@@ -73,6 +78,7 @@ class AuthenticationServiceTests {
         assertThrows(InvalidCredentialsException.class,
                 () -> authenticationService.login(new LoginRequest(EMAIL, "not-the-right-password")));
         verify(jwtService, never()).generateAccessToken(user);
+        verify(auditService).recordLoginFailed(EMAIL, user, AuditService.LoginFailureReason.INVALID_PASSWORD);
     }
 
     @Test
@@ -82,6 +88,7 @@ class AuthenticationServiceTests {
         assertThrows(InvalidCredentialsException.class,
                 () -> authenticationService.login(new LoginRequest(EMAIL, PASSWORD)));
         verify(passwordEncoder).matches(eq(PASSWORD), anyString());
+        verify(auditService).recordLoginFailed(eq(EMAIL), isNull(), eq(AuditService.LoginFailureReason.UNKNOWN_EMAIL));
     }
 
     @Test
@@ -94,6 +101,7 @@ class AuthenticationServiceTests {
         assertThrows(InvalidCredentialsException.class,
                 () -> authenticationService.login(new LoginRequest(EMAIL, PASSWORD)));
         verify(passwordEncoder).matches(eq(PASSWORD), same(hash));
+        verify(auditService).recordLoginFailed(EMAIL, user, AuditService.LoginFailureReason.ACCOUNT_DISABLED);
     }
 
     @Test
@@ -104,5 +112,6 @@ class AuthenticationServiceTests {
 
         assertThrows(InvalidCredentialsException.class,
                 () -> authenticationService.login(new LoginRequest(EMAIL, seventyTwoBytes + "extra")));
+        verify(auditService).recordLoginFailed(EMAIL, user, AuditService.LoginFailureReason.INVALID_PASSWORD);
     }
 }

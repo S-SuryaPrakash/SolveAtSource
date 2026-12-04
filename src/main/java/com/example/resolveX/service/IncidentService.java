@@ -18,6 +18,7 @@ import com.example.resolveX.dto.IncidentRequest;
 import com.example.resolveX.dto.IncidentResponse;
 import com.example.resolveX.dto.PaginatedIncidentResponse;
 import com.example.resolveX.dto.UserSummary;
+import com.example.resolveX.entity.AuditAction;
 import com.example.resolveX.entity.Incident;
 import com.example.resolveX.entity.IncidentPriority;
 import com.example.resolveX.entity.IncidentStatus;
@@ -36,10 +37,13 @@ public class IncidentService {
 
     private final IncidentRepository incidentRepository;
     private final UserRepository userRepository;
+    private final AuditService auditService;
 
-    public IncidentService(IncidentRepository incidentRepository, UserRepository userRepository) {
+    public IncidentService(IncidentRepository incidentRepository, UserRepository userRepository,
+            AuditService auditService) {
         this.incidentRepository = incidentRepository;
         this.userRepository = userRepository;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -90,7 +94,9 @@ public class IncidentService {
         if (actor.role() == UserRole.AGENT) {
             incident.setAssignedTo(creator);
         }
-        return toResponse(incidentRepository.save(incident));
+        Incident saved = incidentRepository.save(incident);
+        auditService.record(AuditAction.INCIDENT_CREATED, saved.getId(), null, AuditSnapshots.of(saved));
+        return toResponse(saved);
     }
 
     /**
@@ -101,6 +107,7 @@ public class IncidentService {
     @Transactional
     public IncidentResponse updateIncident(Long id, IncidentRequest request, JwtPrincipal actor) {
         Incident existing = lockIncident(id);
+        Map<String, Object> before = AuditSnapshots.of(existing);
         if (!actor.role().supervisesIncidents()) {
             if (existing.getAssignedTo() == null) {
                 existing.setAssignedTo(currentUser(actor));
@@ -113,7 +120,9 @@ public class IncidentService {
         existing.setStatus(request == null || request.status() == null ? existing.getStatus() : request.status());
         existing.setPriority(request == null || request.priority() == null ? existing.getPriority() : request.priority());
         existing.setCategory(request == null || request.category() == null || request.category().isBlank() ? existing.getCategory() : request.category());
-        return toResponse(incidentRepository.save(existing));
+        Incident saved = incidentRepository.save(existing);
+        auditService.recordChanges(AuditAction.INCIDENT_UPDATED, id, before, AuditSnapshots.of(saved));
+        return toResponse(saved);
     }
 
     /**
@@ -127,6 +136,7 @@ public class IncidentService {
     @Transactional
     public IncidentResponse assignIncident(Long id, Long assigneeId, JwtPrincipal actor) {
         Incident incident = lockIncident(id);
+        Map<String, Object> before = AuditSnapshots.of(incident);
         if (!actor.role().supervisesIncidents()) {
             boolean claimingUnassigned = incident.getAssignedTo() == null && actor.userId().equals(assigneeId);
             boolean changingOwnAssignment = isAssignedTo(incident, actor)
@@ -136,12 +146,17 @@ public class IncidentService {
             }
         }
         incident.setAssignedTo(assigneeId == null ? null : assignableUser(assigneeId));
-        return toResponse(incidentRepository.save(incident));
+        Incident saved = incidentRepository.save(incident);
+        auditService.recordChanges(AuditAction.INCIDENT_ASSIGNED, id, before, AuditSnapshots.of(saved));
+        return toResponse(saved);
     }
 
     @Transactional
     public void deleteIncident(Long id) {
-        incidentRepository.delete(findIncident(id));
+        Incident incident = lockIncident(id);
+        // Keep the full record in the audit log: the row itself is gone after this.
+        auditService.record(AuditAction.INCIDENT_DELETED, id, null, AuditSnapshots.of(incident));
+        incidentRepository.delete(incident);
     }
 
     private Incident findIncident(Long id) {

@@ -25,8 +25,9 @@ ResolveX should initially use the following design:
   registration is not appropriate for an internal incident-management system.
 - A nullable incident assignee, because a newly reported incident may be
   unassigned.
-- No user-group, team, dynamic-role, permission, refresh-token, or audit-event
-  tables in the first release. Their need will be reassessed after the core
+- No user-group, team, dynamic-role, permission, or refresh-token tables in the
+  first release. An append-only `audit_events` table records changes and
+  sign-in attempts (section 6.4). Their need will be reassessed after the core
   workflow is in use.
 
 This design gives a secure, understandable foundation without prematurely
@@ -454,28 +455,54 @@ agreed, because production migration code must never invent or expose a real
 administrator password. Bootstrap credentials should be supplied securely at
 deployment or created through a one-time administrator command.
 
-### 6.4 Assignment history and audit fields
+### 6.4 Audit log
 
-For the first release, current assignment columns are enough for authorization.
-For production traceability, plan a later `incident_assignment_history` table:
+Every change and sign-in attempt is recorded in the append-only `audit_events`
+table (migration V7), so investigators can establish who did what, to which
+record, and when.
 
 ```text
-incident_assignment_history
+audit_events
   id
-  incident_id                 -> incidents.id
-  previous_assignee_user_id   -> users.id, nullable
-  new_assignee_user_id        -> users.id, nullable
-  changed_by_user_id          -> users.id
-  changed_at
-  reason                      -> optional
+  occurred_at      -> TIMESTAMPTZ, when the action happened
+  actor_user_id    -> who; null for the system or an unauthenticated caller
+  actor_email      -> who, as it was at the time
+  action           -> INCIDENT_CREATED | INCIDENT_UPDATED | INCIDENT_ASSIGNED |
+                      INCIDENT_DELETED | USER_CREATED | USER_UPDATED |
+                      LOGIN_SUCCEEDED | LOGIN_FAILED
+  entity_type      -> INCIDENT | USER
+  entity_id        -> which record (no foreign key, so history outlives deletes)
+  changes          -> JSONB {"field": {"from": old, "to": new}} for updates
+  details          -> JSONB full record on create/delete; reason on failed login
+  client_ip        -> connecting address
 ```
 
-Also consider a generic `audit_events` table later for security and business
-events such as login success/failure, user disabled, role changed, incident
-created, status changed, priority changed, and assignment changed. Such records
-should be protected from ordinary user modification. This is valuable for
-incident investigations and compliance, but is not required before the first
-secure authentication release.
+Rules:
+
+- Changes are recorded in the same transaction as the change itself. If the
+  audit row cannot be written, the change rolls back; rejected or failed
+  operations leave no entry. Updates that change nothing are not recorded.
+- Deleting an incident stores its final state, so a purge remains traceable.
+- Login attempts are recorded in their own transaction, so failures are kept.
+  The caller always sees the generic "Invalid email or password"; only the
+  audit log records the reason (`UNKNOWN_EMAIL`, `ACCOUNT_DISABLED`,
+  `INVALID_PASSWORD`).
+- Only allow-listed fields are recorded. Passwords, password hashes, and tokens
+  never reach the audit log.
+- The database rejects `UPDATE`, `DELETE`, and `TRUNCATE` on `audit_events`
+  through triggers. There is no write API.
+- `GET /audit-events` is ADMIN-only and filters by `entityType`, `entityId`,
+  `actorUserId`, `action`, and a `from`/`to` time range, newest first.
+
+Production follow-ups:
+
+- Run the application with a database role that has only `INSERT` and `SELECT`
+  on `audit_events`, so the table owner (used for migrations) is the only
+  account able to disable the triggers.
+- Behind a reverse proxy, configure `server.forward-headers-strategy` so
+  `client_ip` reflects the real client.
+- Decide a retention period (for example, at least one year) and archive
+  older events rather than deleting them ad hoc.
 
 ## 7. Groups and Teams
 
@@ -641,7 +668,7 @@ Requirements:
 ### Phase 4: hardening and operations
 
 1. Add login rate limiting and monitoring.
-2. Add security-event and assignment-history audit logging if required.
+2. ~~Add security-event and assignment-history audit logging.~~ Done (section 6.4).
 3. Add refresh-token rotation only if long-lived sessions are a confirmed need.
 4. Reassess groups/teams when team-level ownership is introduced.
 5. Consider MFA for ADMIN users and high-risk deployments.
@@ -680,7 +707,6 @@ These features are intentionally deferred, not forgotten:
 | Refresh tokens and logout revocation | Product requires sessions longer than the short access-token lifetime. |
 | MFA | ADMIN accounts, compliance obligations, or risk profile require stronger assurance. |
 | Self-registration and email verification | ResolveX becomes external/customer-facing. |
-| Assignment history and audit events | Compliance, investigations, or reporting require a full change trail. |
 | Multi-tenancy | One ResolveX deployment serves independent organizations. |
 
 The next implementation decision is to confirm this first-release policy:

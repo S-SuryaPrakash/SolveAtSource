@@ -3,6 +3,7 @@ package com.example.resolveX.service;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
@@ -14,6 +15,7 @@ import com.example.resolveX.dto.AssignableUserResponse;
 import com.example.resolveX.dto.CreateUserRequest;
 import com.example.resolveX.dto.UpdateUserRequest;
 import com.example.resolveX.dto.UserResponse;
+import com.example.resolveX.entity.AuditAction;
 import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.exception.UserConflictException;
@@ -30,10 +32,12 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AuditService auditService;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, AuditService auditService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -67,10 +71,12 @@ public class UserService {
         User user = new User(request.name().trim(), email, passwordEncoder.encode(request.password()), request.role());
         try {
             // Flush now so a concurrent insert of the same email surfaces here as a conflict.
-            return UserResponse.from(userRepository.saveAndFlush(user));
+            user = userRepository.saveAndFlush(user);
         } catch (DataIntegrityViolationException exception) {
             throw new UserConflictException(EMAIL_IN_USE);
         }
+        auditService.record(AuditAction.USER_CREATED, user.getId(), null, AuditSnapshots.of(user));
+        return UserResponse.from(user);
     }
 
     /**
@@ -95,10 +101,13 @@ public class UserService {
             throw new UserConflictException(LAST_ADMIN);
         }
 
+        Map<String, Object> before = AuditSnapshots.of(user);
         user.setName(request.name().trim());
         user.setRole(request.role());
         user.setEnabled(request.enabled());
-        return UserResponse.from(userRepository.saveAndFlush(user));
+        User saved = userRepository.saveAndFlush(user);
+        auditService.recordChanges(AuditAction.USER_UPDATED, id, before, AuditSnapshots.of(saved));
+        return UserResponse.from(saved);
     }
 
     private User findUser(Long id) {
