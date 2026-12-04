@@ -11,7 +11,9 @@ public enum IncidentStatus {
     NEW("New"),
     WORK_IN_PROGRESS("Work In Progress"),
     SOLUTION_PROPOSED("Solution Proposed"),
-    CLOSED("Closed");
+    CLOSED("Closed"),
+    /** Retired without resolution (duplicate, raised in error, test). Only supervisors set or clear it. */
+    CANCELLED("Cancelled");
 
     private final String displayValue;
 
@@ -26,7 +28,7 @@ public enum IncidentStatus {
                         || status.displayValue.equalsIgnoreCase(value))
                 .findFirst()
                 .orElseThrow(() -> new InvalidRequestException(
-                        "status must be one of: New, Work In Progress, Solution Proposed, Closed"));
+                        "status must be one of: New, Work In Progress, Solution Proposed, Closed, Cancelled"));
     }
 
     @JsonValue

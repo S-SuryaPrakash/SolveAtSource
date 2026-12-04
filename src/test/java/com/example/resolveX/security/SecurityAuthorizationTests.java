@@ -25,6 +25,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import com.example.resolveX.entity.IncidentStatus;
 import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.repository.IncidentRepository;
@@ -237,6 +238,83 @@ class SecurityAuthorizationTests {
                 .andExpect(status().isForbidden());
     }
 
+    // --- Cancellation ---
+
+    private static final String CANCELLED_JSON = INCIDENT_JSON.replace("\"New\"", "\"Cancelled\"");
+
+    @Test
+    void supervisorsCanCancelAndReopenIncidents() throws Exception {
+        for (UserRole supervisor : new UserRole[] {UserRole.ADMIN, UserRole.INCIDENT_MANAGER}) {
+            long id = createIncidentAs(UserRole.AGENT);
+            String bearer = tokens.bearer(supervisor);
+
+            mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, bearer)
+                    .contentType(MediaType.APPLICATION_JSON).content(CANCELLED_JSON))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("Cancelled"));
+            mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, bearer)
+                    .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("New"));
+        }
+    }
+
+    @Test
+    void agentCannotCancelEvenTheirOwnIncident() throws Exception {
+        long id = createIncidentAs(UserRole.AGENT);
+
+        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.AGENT))
+                .contentType(MediaType.APPLICATION_JSON).content(CANCELLED_JSON))
+                .andExpect(status().isForbidden());
+        assertEquals(IncidentStatus.NEW, statusOf(id));
+    }
+
+    @Test
+    void agentCannotChangeOrClaimCancelledIncident() throws Exception {
+        User agent = tokens.user(UserRole.AGENT);
+        long own = createIncidentAs(tokens.bearer(agent));
+        long unassigned = createIncidentAs(UserRole.ADMIN);
+        for (long id : new long[] {own, unassigned}) {
+            mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.INCIDENT_MANAGER))
+                    .contentType(MediaType.APPLICATION_JSON).content(CANCELLED_JSON))
+                    .andExpect(status().isOk());
+        }
+
+        // Reopening, editing, claiming, or releasing a cancelled incident are all supervisor decisions.
+        mockMvc.perform(put("/incidents/" + own).header(HttpHeaders.AUTHORIZATION, tokens.bearer(agent))
+                .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/incidents/" + unassigned).header(HttpHeaders.AUTHORIZATION, tokens.bearer(agent))
+                .contentType(MediaType.APPLICATION_JSON).content(CANCELLED_JSON))
+                .andExpect(status().isForbidden());
+        assign(unassigned, agent.getId(), tokens.bearer(agent)).andExpect(status().isForbidden());
+        assign(own, null, tokens.bearer(agent)).andExpect(status().isForbidden());
+
+        assertEquals(IncidentStatus.CANCELLED, statusOf(own));
+        assertEquals(null, assignedToUserId(unassigned));
+    }
+
+    @Test
+    void incidentCannotBeCreatedAsCancelled() throws Exception {
+        mockMvc.perform(post("/incidents").header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.ADMIN))
+                .contentType(MediaType.APPLICATION_JSON).content(CANCELLED_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("A new incident cannot be created as Cancelled"));
+    }
+
+    @Test
+    void cancelledIncidentsCanBeFiltered() throws Exception {
+        long id = createIncidentAs(UserRole.AGENT);
+        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.INCIDENT_MANAGER))
+                .contentType(MediaType.APPLICATION_JSON).content(CANCELLED_JSON))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/incidents").param("status", "Cancelled").param("size", "50")
+                .header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.VIEWER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == " + id + ")].status").value("Cancelled"));
+    }
+
     // --- ADMIN ---
 
     @Test
@@ -375,6 +453,10 @@ class SecurityAuthorizationTests {
             throws Exception {
         return mockMvc.perform(put("/incidents/" + incidentId + "/assignee").header(HttpHeaders.AUTHORIZATION, bearer)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"assigneeId\":" + assigneeId + "}"));
+    }
+
+    private IncidentStatus statusOf(long incidentId) {
+        return incidentRepository.findById(incidentId).orElseThrow().getStatus();
     }
 
     private Long assignedToUserId(long incidentId) {

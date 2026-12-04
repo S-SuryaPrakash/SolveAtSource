@@ -119,6 +119,23 @@ class AuditLogTests {
     }
 
     @Test
+    void cancellationIsRecordedAsStatusChange() throws Exception {
+        User manager = tokens.user(UserRole.INCIDENT_MANAGER);
+        long id = createIncident(admin);
+
+        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(manager))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(INCIDENT_JSON.replace("\"New\"", "\"Cancelled\"")))
+                .andExpect(status().isOk());
+
+        incidentHistory(id)
+                .andExpect(jsonPath("$.items[0].action").value("INCIDENT_UPDATED"))
+                .andExpect(jsonPath("$.items[0].actorUserId").value(manager.getId()))
+                .andExpect(jsonPath("$.items[0].changes.status.from").value("New"))
+                .andExpect(jsonPath("$.items[0].changes.status.to").value("Cancelled"));
+    }
+
+    @Test
     void updateThatChangesNothingIsNotRecorded() throws Exception {
         long id = createIncident(admin);
 

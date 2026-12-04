@@ -283,7 +283,7 @@ incident-management team:
 | Role | Purpose | What it must not do |
 | --- | --- | --- |
 | `ADMIN` | Platform administrator and incident supervisor. Manages users and all incidents. Keep to a small number of accounts. | Should not bypass audit logging or database controls. |
-| `INCIDENT_MANAGER` | Incident supervisor. Updates any incident and assigns, reassigns, or unassigns incidents. | Must not manage users or roles, or delete incidents. |
+| `INCIDENT_MANAGER` | Incident supervisor. Updates any incident, assigns, reassigns, or unassigns incidents, and cancels or reopens them. | Must not manage users or roles, or delete incidents. |
 | `AGENT` | Operational responder. Creates incidents (assigned to them automatically), works on incidents assigned to them, and claims unassigned ones. | Must not manage users, change roles, delete incidents, update another agent's incident, or reassign incidents to other users. |
 | `VIEWER` | Stakeholder, requester, or observer. Can read incident data. | Must not create, update, assign, delete, or manage users. |
 
@@ -297,6 +297,11 @@ by OWASP. New endpoints must be denied unless an explicit rule grants access.
 unassigned incident assigns it to the AGENT (a claim). `Any` means the role can
 act on every incident. Assignment changes use `PUT /incidents/{id}/assignee`.
 
+Duplicate, mistaken, or test incidents are retired by setting the status to
+`Cancelled`, which keeps the record and its history. Permanent deletion is an
+ADMIN-only purge for data that must not be kept (for example, a secret pasted
+into an incident); the audit log retains the deleted incident's final state.
+
 | Capability | ADMIN | INCIDENT_MANAGER | AGENT | VIEWER |
 | --- | --- | --- | --- | --- |
 | Sign in | Yes | Yes | Yes | Yes |
@@ -304,7 +309,8 @@ act on every incident. Assignment changes use `PUT /incidents/{id}/assignee`.
 | Create an incident | Yes (unassigned) | Yes (unassigned) | Yes (assigned to self) | No |
 | Update incident content/status/priority | Any | Any | Own/assigned or unassigned (claims it) | No |
 | Assign or reassign an incident | Any, to an enabled ADMIN/INCIDENT_MANAGER/AGENT | Same as ADMIN | Claim unassigned; release own | No |
-| Delete an incident | Any | No | No | No |
+| Cancel an incident, or change a cancelled one | Any | Any | No | No |
+| Permanently delete (purge) an incident | Any; audited | No | No | No |
 | Create users | Yes | No | No | No |
 | Enable/disable users | Yes | No | No | No |
 | Change user roles | Yes | No | No | No |

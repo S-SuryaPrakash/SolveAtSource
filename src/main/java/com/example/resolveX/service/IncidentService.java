@@ -83,6 +83,9 @@ public class IncidentService {
      */
     @Transactional
     public IncidentResponse createIncident(IncidentRequest request, JwtPrincipal actor) {
+        if (request != null && request.status() == IncidentStatus.CANCELLED) {
+            throw new InvalidRequestException("A new incident cannot be created as Cancelled");
+        }
         User creator = currentUser(actor);
         Incident incident = new Incident(
                 request == null || request.title() == null ? "" : request.title(),
@@ -103,12 +106,19 @@ public class IncidentService {
      * Updates an incident's content. A supervisor may update any incident. An AGENT may update an
      * incident assigned to them, or an unassigned one, which they thereby claim; incidents assigned
      * to someone else are rejected with 403.
+     *
+     * <p>Cancelling is a supervisor decision: an AGENT can neither set the Cancelled status nor
+     * change a cancelled incident.</p>
      */
     @Transactional
     public IncidentResponse updateIncident(Long id, IncidentRequest request, JwtPrincipal actor) {
         Incident existing = lockIncident(id);
         Map<String, Object> before = AuditSnapshots.of(existing);
         if (!actor.role().supervisesIncidents()) {
+            requireNotCancelled(existing);
+            if (request != null && request.status() == IncidentStatus.CANCELLED) {
+                throw new AccessDeniedException("Only an ADMIN or INCIDENT_MANAGER can cancel an incident");
+            }
             if (existing.getAssignedTo() == null) {
                 existing.setAssignedTo(currentUser(actor));
             } else if (!isAssignedTo(existing, actor)) {
@@ -138,6 +148,7 @@ public class IncidentService {
         Incident incident = lockIncident(id);
         Map<String, Object> before = AuditSnapshots.of(incident);
         if (!actor.role().supervisesIncidents()) {
+            requireNotCancelled(incident);
             boolean claimingUnassigned = incident.getAssignedTo() == null && actor.userId().equals(assigneeId);
             boolean changingOwnAssignment = isAssignedTo(incident, actor)
                     && (assigneeId == null || actor.userId().equals(assigneeId));
@@ -165,6 +176,12 @@ public class IncidentService {
 
     private Incident lockIncident(Long id) {
         return incidentRepository.lockById(id).orElseThrow(() -> new IncidentNotFoundException(id));
+    }
+
+    private static void requireNotCancelled(Incident incident) {
+        if (incident.getStatus() == IncidentStatus.CANCELLED) {
+            throw new AccessDeniedException("Incident " + incident.getId() + " is cancelled; only a supervisor can change it");
+        }
     }
 
     private User currentUser(JwtPrincipal actor) {

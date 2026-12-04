@@ -47,7 +47,7 @@ public class IncidentController {
     public PaginatedIncidentResponse getAllIncidents(
             @Parameter(description = "Zero-based page number", example = "0") @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "Number of incidents per page; maximum 50", example = "10") @RequestParam(defaultValue = "10") int size,
-            @Parameter(description = "Exact status filter: New, Work In Progress, Solution Proposed, or Closed", example = "Work In Progress") @RequestParam(required = false) String status,
+            @Parameter(description = "Exact status filter: New, Work In Progress, Solution Proposed, Closed, or Cancelled", example = "Work In Progress") @RequestParam(required = false) String status,
             @Parameter(description = "Exact priority filter: P4 - Low, P3 - Medium, P2 - High, or P1 - Critical", example = "P2 - High") @RequestParam(required = false) String priority,
             @Parameter(description = "Exact category filter", example = "NETWORK") @RequestParam(required = false) String category,
             @Parameter(description = "Case-insensitive partial title filter", example = "outage") @RequestParam(required = false) String title,
@@ -82,11 +82,13 @@ public class IncidentController {
 
     @PutMapping("/{id}")
     @Operation(summary = "Update an incident",
-            description = "ADMIN and INCIDENT_MANAGER: any incident. AGENT: incidents assigned to them, or unassigned incidents, which are then assigned to them.")
+            description = "ADMIN and INCIDENT_MANAGER: any incident, including setting or clearing the Cancelled status. "
+                    + "AGENT: incidents assigned to them, or unassigned incidents, which are then assigned to them; "
+                    + "agents cannot cancel incidents or change cancelled ones.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Incident updated"),
             @ApiResponse(responseCode = "400", description = "Request validation failed", content = @Content),
-            @ApiResponse(responseCode = "403", description = "Incident is assigned to another user", content = @Content),
+            @ApiResponse(responseCode = "403", description = "Incident is assigned to another user, or the change requires a supervisor", content = @Content),
             @ApiResponse(responseCode = "404", description = "Incident not found", content = @Content)
     })
     public IncidentResponse updateIncident(@PathVariable Long id, @Valid @RequestBody IncidentRequest request,
@@ -110,7 +112,10 @@ public class IncidentController {
     }
 
     @DeleteMapping("/{id}")
-    @Operation(summary = "Delete an incident")
+    @Operation(summary = "Permanently delete an incident",
+            description = "ADMIN only. Reserved for purging data that must not be kept, such as secrets entered by mistake; "
+                    + "set the status to Cancelled to retire duplicates or mistaken incidents. "
+                    + "The final state is kept in the audit log.")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "Incident deleted"),
             @ApiResponse(responseCode = "404", description = "Incident not found", content = @Content)

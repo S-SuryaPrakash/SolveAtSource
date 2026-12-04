@@ -100,7 +100,7 @@ class ResolveXApplicationTests {
 				.content("{\"title\":\"Unsupported status\",\"description\":\"Test\",\"status\":\"OPEN\",\"priority\":\"P2 - High\",\"category\":\"TEST\"}"))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.detail").value(
-						"status must be one of: New, Work In Progress, Solution Proposed, Closed"));
+						"status must be one of: New, Work In Progress, Solution Proposed, Closed, Cancelled"));
 	}
 
 	@Test
