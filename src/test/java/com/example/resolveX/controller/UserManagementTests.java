@@ -7,6 +7,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
+
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -90,6 +93,44 @@ class UserManagementTests {
         mockMvc.perform(get("/users").header(HttpHeaders.AUTHORIZATION, admin))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].passwordHash").doesNotExist());
+    }
+
+    // --- Assignable-user directory ---
+
+    @Test
+    void supervisorsCanListAssignableUsersOnly() throws Exception {
+        User manager = tokens.user(UserRole.INCIDENT_MANAGER);
+        User agent = tokens.user(UserRole.AGENT);
+        User viewer = tokens.user(UserRole.VIEWER);
+        User disabledAgent = tokens.user(UserRole.AGENT, "disabled-assignee");
+        disabledAgent.setEnabled(false);
+        userRepository.save(disabledAgent);
+
+        for (String bearer : new String[] {admin, tokens.bearer(manager)}) {
+            mockMvc.perform(get("/users/assignable").header(HttpHeaders.AUTHORIZATION, bearer))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[*].id").value(hasItem(tokens.user(UserRole.ADMIN).getId().intValue())))
+                    .andExpect(jsonPath("$[*].id").value(hasItem(manager.getId().intValue())))
+                    .andExpect(jsonPath("$[*].id").value(hasItem(agent.getId().intValue())))
+                    .andExpect(jsonPath("$[*].id").value(not(hasItem(viewer.getId().intValue()))))
+                    .andExpect(jsonPath("$[*].id").value(not(hasItem(disabledAgent.getId().intValue()))))
+                    .andExpect(jsonPath("$[0].name").exists())
+                    .andExpect(jsonPath("$[0].role").exists())
+                    .andExpect(jsonPath("$[0].email").doesNotExist());
+        }
+    }
+
+    @Test
+    void assignableUserDirectoryIsLimitedToSupervisors() throws Exception {
+        mockMvc.perform(get("/users/assignable")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/users/assignable").header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.AGENT)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/users/assignable").header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.VIEWER)))
+                .andExpect(status().isForbidden());
+        // The exception covers only the directory; other user routes stay ADMIN-only.
+        long agentId = tokens.user(UserRole.AGENT).getId();
+        mockMvc.perform(get("/users/" + agentId).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.INCIDENT_MANAGER)))
+                .andExpect(status().isForbidden());
     }
 
     // --- Create ---

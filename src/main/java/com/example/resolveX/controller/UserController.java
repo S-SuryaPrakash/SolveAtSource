@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import com.example.resolveX.dto.AssignableUserResponse;
 import com.example.resolveX.dto.CreateUserRequest;
 import com.example.resolveX.dto.UpdateUserRequest;
 import com.example.resolveX.dto.UserResponse;
@@ -27,8 +28,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 /**
- * Administrator-only user management. Access is restricted to ADMIN in SecurityConfiguration.
- * Users are disabled rather than deleted because incidents keep references to them.
+ * User management, restricted to ADMIN in SecurityConfiguration, except the assignable-user
+ * directory, which incident supervisors also need. Users are disabled rather than deleted because
+ * incidents keep references to them.
  */
 @RestController
 @RequestMapping("/users")
@@ -45,6 +47,14 @@ public class UserController {
     @Operation(summary = "List users")
     public List<UserResponse> getAllUsers() {
         return userService.getAllUsers();
+    }
+
+    @GetMapping("/assignable")
+    @Operation(summary = "List users incidents can be assigned to",
+            description = "ADMIN and INCIDENT_MANAGER. Enabled ADMIN, INCIDENT_MANAGER, and AGENT accounts, sorted by name; "
+                    + "use an entry's id as assigneeId in PUT /incidents/{id}/assignee.")
+    public List<AssignableUserResponse> getAssignableUsers() {
+        return userService.getAssignableUsers();
     }
 
     @GetMapping("/{id}")

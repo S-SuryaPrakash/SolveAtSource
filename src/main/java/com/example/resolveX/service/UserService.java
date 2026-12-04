@@ -1,5 +1,6 @@
 package com.example.resolveX.service;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -9,6 +10,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.resolveX.dto.AssignableUserResponse;
 import com.example.resolveX.dto.CreateUserRequest;
 import com.example.resolveX.dto.UpdateUserRequest;
 import com.example.resolveX.dto.UserResponse;
@@ -37,6 +39,17 @@ public class UserService {
     @Transactional(readOnly = true)
     public List<UserResponse> getAllUsers() {
         return userRepository.findAll(Sort.by("id")).stream().map(UserResponse::from).toList();
+    }
+
+    /** Enabled accounts whose role can be assigned incidents, sorted by name for pickers. */
+    @Transactional(readOnly = true)
+    public List<AssignableUserResponse> getAssignableUsers() {
+        List<UserRole> assignableRoles = Arrays.stream(UserRole.values())
+                .filter(UserRole::canBeAssignedIncidents)
+                .toList();
+        return userRepository.findByEnabledTrueAndRoleIn(assignableRoles, Sort.by("name", "id")).stream()
+                .map(AssignableUserResponse::from)
+                .toList();
     }
 
     @Transactional(readOnly = true)

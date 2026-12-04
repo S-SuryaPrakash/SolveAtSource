@@ -307,7 +307,7 @@ act on every incident. Assignment changes use `PUT /incidents/{id}/assignee`.
 | Create users | Yes | No | No | No |
 | Enable/disable users | Yes | No | No | No |
 | Change user roles | Yes | No | No | No |
-| View user directory | Yes | No | No | No |
+| View user directory | Yes (full) | Assignable users only (`GET /users/assignable`) | No | No |
 
 The recommended rule is that any authenticated role can view all incidents. If
 incident data later becomes tenant-, team-, or confidentiality-scoped, this rule

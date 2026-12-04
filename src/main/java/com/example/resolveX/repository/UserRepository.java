@@ -1,8 +1,10 @@
 package com.example.resolveX.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -20,6 +22,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByEmail(String email);
 
     boolean existsByRoleAndEnabledTrue(UserRole role);
+
+    List<User> findByEnabledTrueAndRoleIn(Collection<UserRole> roles, Sort sort);
 
     /**
      * Locks every enabled account with the given role until the transaction ends. Used to make
