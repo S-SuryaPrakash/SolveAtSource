@@ -71,7 +71,8 @@ public class IncidentService {
 
     /**
      * Creates an incident attributed to the caller. An AGENT's incident is assigned to them so it
-     * has an owner from the start; an ADMIN's stays unassigned until it is explicitly assigned.
+     * has an owner from the start; a supervisor's (ADMIN or INCIDENT_MANAGER) stays unassigned until
+     * it is explicitly assigned.
      *
      * @param actor the authenticated caller, taken from the security principal rather than the
      *              request body so callers cannot attribute incidents to others
@@ -93,14 +94,14 @@ public class IncidentService {
     }
 
     /**
-     * Updates an incident's content. An ADMIN may update any incident. An AGENT may update an
+     * Updates an incident's content. A supervisor may update any incident. An AGENT may update an
      * incident assigned to them, or an unassigned one, which they thereby claim; incidents assigned
      * to someone else are rejected with 403.
      */
     @Transactional
     public IncidentResponse updateIncident(Long id, IncidentRequest request, JwtPrincipal actor) {
         Incident existing = lockIncident(id);
-        if (actor.role() != UserRole.ADMIN) {
+        if (!actor.role().supervisesIncidents()) {
             if (existing.getAssignedTo() == null) {
                 existing.setAssignedTo(currentUser(actor));
             } else if (!isAssignedTo(existing, actor)) {
@@ -118,14 +119,15 @@ public class IncidentService {
     /**
      * Changes an incident's assignee ({@code null} unassigns it).
      *
-     * <p>An ADMIN may assign any incident to any enabled ADMIN or AGENT. An AGENT may only claim an
-     * unassigned incident for themselves or release an incident assigned to them; reassigning
-     * someone else's incident requires an ADMIN.</p>
+     * <p>A supervisor (ADMIN or INCIDENT_MANAGER) may assign any incident to any enabled ADMIN,
+     * INCIDENT_MANAGER or AGENT. An AGENT may only claim an unassigned incident for themselves or
+     * release an incident assigned to them; reassigning someone else's incident requires a
+     * supervisor.</p>
      */
     @Transactional
     public IncidentResponse assignIncident(Long id, Long assigneeId, JwtPrincipal actor) {
         Incident incident = lockIncident(id);
-        if (actor.role() != UserRole.ADMIN) {
+        if (!actor.role().supervisesIncidents()) {
             boolean claimingUnassigned = incident.getAssignedTo() == null && actor.userId().equals(assigneeId);
             boolean changingOwnAssignment = isAssignedTo(incident, actor)
                     && (assigneeId == null || actor.userId().equals(assigneeId));
@@ -164,8 +166,9 @@ public class IncidentService {
     private User assignableUser(Long userId) {
         return userRepository.findById(userId)
                 .filter(User::isEnabled)
-                .filter(user -> user.getRole() == UserRole.ADMIN || user.getRole() == UserRole.AGENT)
-                .orElseThrow(() -> new InvalidRequestException("Assignee must be an enabled ADMIN or AGENT account"));
+                .filter(user -> user.getRole().canBeAssignedIncidents())
+                .orElseThrow(() -> new InvalidRequestException(
+                        "Assignee must be an enabled ADMIN, INCIDENT_MANAGER, or AGENT account"));
     }
 
 

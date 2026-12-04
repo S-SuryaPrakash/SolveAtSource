@@ -281,7 +281,8 @@ incident-management team:
 
 | Role | Purpose | What it must not do |
 | --- | --- | --- |
-| `ADMIN` | Platform administrator and incident supervisor. Manages users and all incidents. | Should not bypass audit logging or database controls. |
+| `ADMIN` | Platform administrator and incident supervisor. Manages users and all incidents. Keep to a small number of accounts. | Should not bypass audit logging or database controls. |
+| `INCIDENT_MANAGER` | Incident supervisor. Updates any incident and assigns, reassigns, or unassigns incidents. | Must not manage users or roles, or delete incidents. |
 | `AGENT` | Operational responder. Creates incidents (assigned to them automatically), works on incidents assigned to them, and claims unassigned ones. | Must not manage users, change roles, delete incidents, update another agent's incident, or reassign incidents to other users. |
 | `VIEWER` | Stakeholder, requester, or observer. Can read incident data. | Must not create, update, assign, delete, or manage users. |
 
@@ -295,18 +296,18 @@ by OWASP. New endpoints must be denied unless an explicit rule grants access.
 unassigned incident assigns it to the AGENT (a claim). `Any` means the role can
 act on every incident. Assignment changes use `PUT /incidents/{id}/assignee`.
 
-| Capability | ADMIN | AGENT | VIEWER |
-| --- | --- | --- | --- |
-| Sign in | Yes | Yes | Yes |
-| List and read incidents | Any | Any | Any |
-| Create an incident | Yes | Yes | No |
-| Update incident content/status/priority | Any | Own/assigned or unassigned (claims it) | No |
-| Assign or reassign an incident | Any enabled ADMIN/AGENT | Claim unassigned; release own | No |
-| Delete an incident | Any | No | No |
-| Create users | Yes | No | No |
-| Enable/disable users | Yes | No | No |
-| Change user roles | Yes | No | No |
-| View user directory | Yes | Optional, limited directory | No |
+| Capability | ADMIN | INCIDENT_MANAGER | AGENT | VIEWER |
+| --- | --- | --- | --- | --- |
+| Sign in | Yes | Yes | Yes | Yes |
+| List and read incidents | Any | Any | Any | Any |
+| Create an incident | Yes (unassigned) | Yes (unassigned) | Yes (assigned to self) | No |
+| Update incident content/status/priority | Any | Any | Own/assigned or unassigned (claims it) | No |
+| Assign or reassign an incident | Any, to an enabled ADMIN/INCIDENT_MANAGER/AGENT | Same as ADMIN | Claim unassigned; release own | No |
+| Delete an incident | Any | No | No | No |
+| Create users | Yes | No | No | No |
+| Enable/disable users | Yes | No | No | No |
+| Change user roles | Yes | No | No | No |
+| View user directory | Yes | No | No | No |
 
 The recommended rule is that any authenticated role can view all incidents. If
 incident data later becomes tenant-, team-, or confidentiality-scoped, this rule
@@ -318,11 +319,15 @@ Yes, for the initial product scope. They separate platform administration,
 incident response, and read-only access without role overlap. Adding roles now
 without concrete duties makes policies difficult to review and test.
 
+`INCIDENT_MANAGER` (originally listed here as `MANAGER`) was added because
+assignment otherwise required full ADMIN rights, which would multiply privileged
+accounts. It mirrors the incident-supervisor tier found in ServiceNow, PagerDuty,
+and Opsgenie.
+
 Potential later roles, only when a real workflow demands them:
 
 | Candidate role | When it becomes justified |
 | --- | --- |
-| `MANAGER` | A supervisor must assign/approve incidents but must not administer user accounts. |
 | `REQUESTER` | External users must create and view only incidents they submitted. |
 | `AUDITOR` | Compliance staff need read-only access to incidents and audit events. |
 | `TEAM_LEAD` | Several teams need local assignment authority without global ADMIN power. |

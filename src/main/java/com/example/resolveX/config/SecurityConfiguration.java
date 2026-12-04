@@ -35,6 +35,7 @@ public class SecurityConfiguration {
     private static final String[] API_DOCUMENTATION_ROUTES = {"/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html"};
 
     private static final String ADMIN = UserRole.ADMIN.name();
+    private static final String INCIDENT_MANAGER = UserRole.INCIDENT_MANAGER.name();
     private static final String AGENT = UserRole.AGENT.name();
     private static final String VIEWER = UserRole.VIEWER.name();
 
@@ -58,9 +59,9 @@ public class SecurityConfiguration {
                         .requestMatchers("/error").permitAll()
 
                         // Incidents.
-                        .requestMatchers(HttpMethod.GET, INCIDENT_ROUTES).hasAnyRole(ADMIN, AGENT, VIEWER)
-                        .requestMatchers(HttpMethod.POST, INCIDENT_ROUTES).hasAnyRole(ADMIN, AGENT)
-                        .requestMatchers(HttpMethod.PUT, INCIDENT_ROUTES).hasAnyRole(ADMIN, AGENT)
+                        .requestMatchers(HttpMethod.GET, INCIDENT_ROUTES).hasAnyRole(ADMIN, INCIDENT_MANAGER, AGENT, VIEWER)
+                        .requestMatchers(HttpMethod.POST, INCIDENT_ROUTES).hasAnyRole(ADMIN, INCIDENT_MANAGER, AGENT)
+                        .requestMatchers(HttpMethod.PUT, INCIDENT_ROUTES).hasAnyRole(ADMIN, INCIDENT_MANAGER, AGENT)
                         .requestMatchers(HttpMethod.DELETE, INCIDENT_ROUTES).hasRole(ADMIN)
 
                         // User management.

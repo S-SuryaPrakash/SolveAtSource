@@ -191,6 +191,52 @@ class SecurityAuthorizationTests {
                 .andExpect(status().isForbidden());
     }
 
+    // --- INCIDENT_MANAGER ---
+
+    @Test
+    void incidentManagerCanCreateIncidentsThatStartUnassigned() throws Exception {
+        long id = createIncidentAs(UserRole.INCIDENT_MANAGER);
+
+        assertEquals(tokens.user(UserRole.INCIDENT_MANAGER).getId(), createdByUserId(id));
+        assertEquals(null, assignedToUserId(id));
+    }
+
+    @Test
+    void incidentManagerCanUpdateAnotherAgentsIncidentWithoutTakingItOver() throws Exception {
+        User agent = tokens.user(UserRole.AGENT);
+        long id = createIncidentAs(tokens.bearer(agent));
+
+        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.INCIDENT_MANAGER))
+                .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedTo.id").value(agent.getId()));
+    }
+
+    @Test
+    void incidentManagerCanReassignAndUnassignIncidents() throws Exception {
+        User manager = tokens.user(UserRole.INCIDENT_MANAGER);
+        User otherAgent = tokens.user(UserRole.AGENT, "other-agent");
+        long id = createIncidentAs(UserRole.AGENT);
+
+        assign(id, otherAgent.getId(), tokens.bearer(manager))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedTo.id").value(otherAgent.getId()));
+        assign(id, manager.getId(), tokens.bearer(manager))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedTo.id").value(manager.getId()));
+        assign(id, null, tokens.bearer(manager))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedTo").isEmpty());
+    }
+
+    @Test
+    void incidentManagerCannotDeleteIncidents() throws Exception {
+        long id = createIncidentAs(UserRole.AGENT);
+
+        mockMvc.perform(delete("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.INCIDENT_MANAGER)))
+                .andExpect(status().isForbidden());
+    }
+
     // --- ADMIN ---
 
     @Test
@@ -311,7 +357,7 @@ class SecurityAuthorizationTests {
 
         assign(id, tokens.user(UserRole.VIEWER).getId(), admin)
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("Assignee must be an enabled ADMIN or AGENT account"));
+                .andExpect(jsonPath("$.detail").value("Assignee must be an enabled ADMIN, INCIDENT_MANAGER, or AGENT account"));
         assign(id, disabledAgent.getId(), admin).andExpect(status().isBadRequest());
         assign(id, Long.MAX_VALUE, admin).andExpect(status().isBadRequest());
         assign(id, tokens.user(UserRole.ADMIN).getId(), admin).andExpect(status().isOk());

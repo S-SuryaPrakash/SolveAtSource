@@ -82,7 +82,7 @@ public class IncidentController {
 
     @PutMapping("/{id}")
     @Operation(summary = "Update an incident",
-            description = "ADMIN: any incident. AGENT: incidents assigned to them, or unassigned incidents, which are then assigned to them.")
+            description = "ADMIN and INCIDENT_MANAGER: any incident. AGENT: incidents assigned to them, or unassigned incidents, which are then assigned to them.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Incident updated"),
             @ApiResponse(responseCode = "400", description = "Request validation failed", content = @Content),
@@ -96,11 +96,11 @@ public class IncidentController {
 
     @PutMapping("/{id}/assignee")
     @Operation(summary = "Assign, claim, or unassign an incident",
-            description = "ADMIN: assign to any enabled ADMIN or AGENT, or unassign (assigneeId null). "
+            description = "ADMIN and INCIDENT_MANAGER: assign to any enabled ADMIN, INCIDENT_MANAGER, or AGENT, or unassign (assigneeId null). "
                     + "AGENT: claim an unassigned incident (assigneeId = own ID) or release one assigned to them.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Assignment updated"),
-            @ApiResponse(responseCode = "400", description = "Assignee is not an enabled ADMIN or AGENT", content = @Content),
+            @ApiResponse(responseCode = "400", description = "Assignee is not an enabled ADMIN, INCIDENT_MANAGER, or AGENT", content = @Content),
             @ApiResponse(responseCode = "403", description = "Caller may not make this assignment", content = @Content),
             @ApiResponse(responseCode = "404", description = "Incident not found", content = @Content)
     })

@@ -75,6 +75,11 @@ class UserManagementTests {
     @Test
     void onlyAdminsCanManageUsers() throws Exception {
         mockMvc.perform(get("/users")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/users").header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.INCIDENT_MANAGER)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/users").header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.INCIDENT_MANAGER))
+                .contentType(MediaType.APPLICATION_JSON).content(createJson(uniqueEmail(), PASSWORD, "AGENT")))
+                .andExpect(status().isForbidden());
         mockMvc.perform(get("/users").header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.AGENT)))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/users").header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.VIEWER)))
@@ -107,6 +112,15 @@ class UserManagementTests {
                 .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, PASSWORD)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.user.role").value("AGENT"));
+    }
+
+    @Test
+    void adminCanCreateIncidentManager() throws Exception {
+        // Exercises the V6 database role constraint as well as the enum.
+        mockMvc.perform(post("/users").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content(createJson(uniqueEmail(), PASSWORD, "INCIDENT_MANAGER")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role").value("INCIDENT_MANAGER"));
     }
 
     @Test
