@@ -115,7 +115,8 @@ public class IncidentController {
     @Operation(summary = "Permanently delete an incident",
             description = "ADMIN only. Reserved for purging data that must not be kept, such as secrets entered by mistake; "
                     + "set the status to Cancelled to retire duplicates or mistaken incidents. "
-                    + "The final state is kept in the audit log.")
+                    + "The audit log keeps who deleted it and when, plus its status, priority, category, and assignee; "
+                    + "titles and descriptions are never stored in the audit log, so a purge removes them completely.")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "Incident deleted"),
             @ApiResponse(responseCode = "404", description = "Incident not found", content = @Content)

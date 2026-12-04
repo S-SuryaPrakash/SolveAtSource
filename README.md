@@ -300,7 +300,9 @@ act on every incident. Assignment changes use `PUT /incidents/{id}/assignee`.
 Duplicate, mistaken, or test incidents are retired by setting the status to
 `Cancelled`, which keeps the record and its history. Permanent deletion is an
 ADMIN-only purge for data that must not be kept (for example, a secret pasted
-into an incident); the audit log retains the deleted incident's final state.
+into an incident). The audit log records who purged the incident and when, plus
+its non-free-text fields; titles and descriptions are never stored in the audit
+log, so a purge removes them completely.
 
 | Capability | ADMIN | INCIDENT_MANAGER | AGENT | VIEWER |
 | --- | --- | --- | --- | --- |
@@ -479,7 +481,8 @@ audit_events
   entity_type      -> INCIDENT | USER
   entity_id        -> which record (no foreign key, so history outlives deletes)
   changes          -> JSONB {"field": {"from": old, "to": new}} for updates
-  details          -> JSONB full record on create/delete; reason on failed login
+  details          -> JSONB record on create/delete (free text redacted);
+                      reason on failed login
   client_ip        -> connecting address
 ```
 
@@ -488,13 +491,19 @@ Rules:
 - Changes are recorded in the same transaction as the change itself. If the
   audit row cannot be written, the change rolls back; rejected or failed
   operations leave no entry. Updates that change nothing are not recorded.
-- Deleting an incident stores its final state, so a purge remains traceable.
+- Deleting an incident records its final status, priority, category, creator,
+  and assignee, so a purge remains traceable.
 - Login attempts are recorded in their own transaction, so failures are kept.
   The caller always sees the generic "Invalid email or password"; only the
   audit log records the reason (`UNKNOWN_EMAIL`, `ACCOUNT_DISABLED`,
   `INVALID_PASSWORD`).
 - Only allow-listed fields are recorded. Passwords, password hashes, and tokens
   never reach the audit log.
+- Free text (incident title and description) is recorded only as
+  `{"redacted": true, "length": n}`. People paste secrets and personal data into
+  free text, and audit rows cannot be edited, so storing the text would make it
+  impossible to remove. The log still shows who changed it and when. Migration V9
+  converted rows written before this rule.
 - The database rejects `UPDATE`, `DELETE`, and `TRUNCATE` on `audit_events`
   through triggers. There is no write API.
 - `GET /audit-events` is ADMIN-only and filters by `entityType`, `entityId`,

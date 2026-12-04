@@ -9,7 +9,9 @@ import com.example.resolveX.entity.User;
 
 /**
  * Audit-safe views of records. Only fields listed here reach the audit log, so secrets such as
- * password hashes can never be recorded by accident.
+ * password hashes can never be recorded by accident. Free text that users type (incident title and
+ * description) is wrapped in {@link RedactedText}, so the log records that it changed and its
+ * length, but never its content.
  */
 public final class AuditSnapshots {
 
@@ -18,8 +20,8 @@ public final class AuditSnapshots {
 
     public static Map<String, Object> of(Incident incident) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
-        snapshot.put("title", incident.getTitle());
-        snapshot.put("description", incident.getDescription());
+        snapshot.put("title", RedactedText.of(incident.getTitle()));
+        snapshot.put("description", RedactedText.of(incident.getDescription()));
         snapshot.put("status", incident.getStatus() == null ? null : incident.getStatus().getDisplayValue());
         snapshot.put("priority", incident.getPriority() == null ? null : incident.getPriority().getDisplayValue());
         snapshot.put("category", incident.getCategory());

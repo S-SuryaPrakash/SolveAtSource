@@ -96,7 +96,9 @@ class AuditLogTests {
                 .andExpect(jsonPath("$.items[0].actorEmail").value(agent.getEmail()))
                 .andExpect(jsonPath("$.items[0].occurredAt").exists())
                 .andExpect(jsonPath("$.items[0].clientIp").exists())
-                .andExpect(jsonPath("$.items[0].details.title").value("Audit test"))
+                .andExpect(jsonPath("$.items[0].details.title.redacted").value(true))
+                .andExpect(jsonPath("$.items[0].details.title.length").value("Audit test".length()))
+                .andExpect(jsonPath("$.items[0].details.status").value("New"))
                 .andExpect(jsonPath("$.items[0].details.assignedToUserId").value(agent.getId()));
     }
 
@@ -147,6 +149,50 @@ class AuditLogTests {
     }
 
     @Test
+    void freeTextChangeIsRecordedWithoutItsContent() throws Exception {
+        long id = createIncident(admin);
+
+        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON.replace("original", "rewritten text")))
+                .andExpect(status().isOk());
+
+        incidentHistory(id)
+                .andExpect(jsonPath("$.items[0].action").value("INCIDENT_UPDATED"))
+                .andExpect(jsonPath("$.items[0].changes.description.from.redacted").value(true))
+                .andExpect(jsonPath("$.items[0].changes.description.from.length").value("original".length()))
+                .andExpect(jsonPath("$.items[0].changes.description.to.length").value("rewritten text".length()))
+                .andExpect(jsonPath("$.items[0].changes.title").doesNotExist());
+    }
+
+    /** A purge must be able to remove a secret: the audit log must never have stored it. */
+    @Test
+    void secretPastedIntoIncidentNeverReachesTheAuditLog() throws Exception {
+        String secret = "db-password-" + UUID.randomUUID();
+        String body = mockMvc.perform(post("/incidents").header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(INCIDENT_JSON.replace("Audit test", "Leaked " + secret).replace("original", "password is " + secret)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        long id = ((Number) JsonPath.read(body, "$.id")).longValue();
+        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, admin))
+                .andExpect(status().isNoContent());
+
+        String history = incidentHistory(id)
+                .andExpect(jsonPath("$.totalItems").value(3))
+                .andReturn().getResponse().getContentAsString();
+        Integer rawMatches = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM audit_events WHERE changes::text LIKE ? OR details::text LIKE ?",
+                Integer.class, "%" + secret + "%", "%" + secret + "%");
+
+        if (history.contains(secret) || rawMatches == null || rawMatches != 0) {
+            throw new AssertionError("Secret leaked into the audit log: " + history);
+        }
+    }
+
+    @Test
     void rejectedChangeLeavesNoAuditEntry() throws Exception {
         long id = createIncident(tokens.bearer(tokens.user(UserRole.AGENT, "audit-owner")));
 
@@ -189,8 +235,9 @@ class AuditLogTests {
                 .andExpect(jsonPath("$.totalItems").value(2))
                 .andExpect(jsonPath("$.items[0].action").value("INCIDENT_DELETED"))
                 .andExpect(jsonPath("$.items[0].actorUserId").value(tokens.user(UserRole.ADMIN).getId()))
-                .andExpect(jsonPath("$.items[0].details.title").value("Audit test"))
-                .andExpect(jsonPath("$.items[0].details.description").value("original"))
+                .andExpect(jsonPath("$.items[0].details.title.length").value("Audit test".length()))
+                .andExpect(jsonPath("$.items[0].details.description.redacted").value(true))
+                .andExpect(jsonPath("$.items[0].details.status").value("New"))
                 .andExpect(jsonPath("$.items[1].action").value("INCIDENT_CREATED"));
     }
 
