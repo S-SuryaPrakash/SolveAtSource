@@ -11,7 +11,11 @@ public enum AuditAction {
     LOGIN_SUCCEEDED(AuditEntityType.USER),
     LOGIN_FAILED(AuditEntityType.USER),
     /** First sign-in attempt rejected by a rate limit in a window; later rejections are not recorded. */
-    LOGIN_THROTTLED(AuditEntityType.USER);
+    LOGIN_THROTTLED(AuditEntityType.USER),
+    /** An authenticated caller was refused (HTTP 403), for example acting on another agent's incident. */
+    ACCESS_DENIED(AuditEntityType.REQUEST),
+    /** A bearer token was presented but rejected (HTTP 401): forged, expired, malformed, or for a disabled account. */
+    TOKEN_REJECTED(AuditEntityType.REQUEST);
 
     private final AuditEntityType entityType;
 

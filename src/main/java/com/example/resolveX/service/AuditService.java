@@ -32,8 +32,8 @@ import com.example.resolveX.security.LoginRateLimiter;
  *
  * <p>Changes are recorded inside the transaction that makes them ({@link Propagation#MANDATORY}):
  * if the audit row cannot be written, the change rolls back, so no change goes unrecorded and
- * failed or rejected operations leave no misleading entries. Login attempts are the exception;
- * they are written in their own transaction so failed attempts are kept.</p>
+ * failed or rejected operations leave no misleading entries. Login attempts and refused requests
+ * are the exception; they are written in their own transaction so they are kept.</p>
  */
 @Service
 public class AuditService {
@@ -96,6 +96,18 @@ public class AuditService {
         details.put("attemptedEmail", truncate(attemptedEmail));
         details.put("limit", scope.name());
         save(AuditAction.LOGIN_THROTTLED, null, null, null, null, details);
+    }
+
+    /**
+     * Records a refused request (403 or rejected bearer token). Runs in its own transaction because
+     * it is called from security handlers, outside any business transaction. The actor is the
+     * authenticated caller, if any.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordRejectedRequest(AuditAction action, Map<String, Object> details) {
+        JwtPrincipal actor = currentActor();
+        save(action, null, actor == null ? null : actor.userId(), actor == null ? null : actor.email(),
+                null, details);
     }
 
     @Transactional(readOnly = true)

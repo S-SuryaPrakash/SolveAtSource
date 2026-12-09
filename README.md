@@ -465,9 +465,10 @@ deployment or created through a one-time administrator command.
 
 ### 6.4 Audit log
 
-Every change and sign-in attempt is recorded in the append-only `audit_events`
-table (migration V7), so investigators can establish who did what, to which
-record, and when.
+Every change, sign-in attempt, and refused request is recorded in the
+append-only `audit_events` table (migration V7), so investigators can establish
+who did what, to which record, and when, and who tried what they were not
+allowed to.
 
 ```text
 audit_events
@@ -477,12 +478,14 @@ audit_events
   actor_email      -> who, as it was at the time
   action           -> INCIDENT_CREATED | INCIDENT_UPDATED | INCIDENT_ASSIGNED |
                       INCIDENT_DELETED | USER_CREATED | USER_UPDATED |
-                      LOGIN_SUCCEEDED | LOGIN_FAILED
-  entity_type      -> INCIDENT | USER
+                      LOGIN_SUCCEEDED | LOGIN_FAILED | LOGIN_THROTTLED |
+                      ACCESS_DENIED | TOKEN_REJECTED
+  entity_type      -> INCIDENT | USER | REQUEST
   entity_id        -> which record (no foreign key, so history outlives deletes)
   changes          -> JSONB {"field": {"from": old, "to": new}} for updates
   details          -> JSONB record on create/delete (free text redacted);
-                      reason on failed login
+                      reason on failed login; method, path, and reason
+                      on refused requests
   client_ip        -> connecting address
 ```
 
@@ -497,6 +500,21 @@ Rules:
   The caller always sees the generic "Invalid email or password"; only the
   audit log records the reason (`UNKNOWN_EMAIL`, `ACCOUNT_DISABLED`,
   `INVALID_PASSWORD`).
+- Refused requests are recorded in their own transaction:
+  - `ACCESS_DENIED`: an authenticated caller got 403, whether from a route rule
+    or an object-level check such as an agent editing another agent's incident.
+    The actor is the caller; details hold the method and path.
+  - `TOKEN_REJECTED`: a bearer token was presented and rejected (401). Details
+    hold the reason (`MISSING_TOKEN`, `MALFORMED`, `BAD_SIGNATURE`, `EXPIRED`,
+    `WRONG_ISSUER`, `INVALID_CLAIMS`, `ACCOUNT_UNAVAILABLE`) and, only when the
+    signature verified, the token's subject as `subjectUserId`. The token is
+    never stored.
+  - Requests with no credentials at all are not recorded; they are routine.
+  - Writes are capped at 10 per source (user for 403s, client address for
+    tokens) and 300 overall per minute
+    (`app.rejected-request-audit.*`). Requests over the cap are refused as
+    usual, and the suppression is logged once. Each recorded rejection is also
+    logged as a `WARN` line with control characters stripped.
 - Only allow-listed fields are recorded. Passwords, password hashes, and tokens
   never reach the audit log.
 - Free text (incident title and description) is recorded only as
@@ -513,8 +531,8 @@ Production follow-ups:
 
 - ~~Run the application with a database role that has only `INSERT` and
   `SELECT` on `audit_events`.~~ Done; see section 10.2.
-- Behind a reverse proxy, configure `server.forward-headers-strategy` so
-  `client_ip` reflects the real client.
+- ~~Behind a reverse proxy, configure `server.forward-headers-strategy` so
+  `client_ip` reflects the real client.~~ Done; see section 10.1.
 - Decide a retention period (for example, at least one year) and archive
   older events rather than deleting them ad hoc.
 

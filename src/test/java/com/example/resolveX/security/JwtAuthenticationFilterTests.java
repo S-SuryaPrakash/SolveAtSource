@@ -7,10 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -34,10 +38,14 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.repository.UserRepository;
+import com.example.resolveX.security.RejectedRequestAuditor.TokenRejection;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.IncorrectClaimException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.MalformedJwtException;
+import io.jsonwebtoken.security.SignatureException;
 
 @ExtendWith(MockitoExtension.class)
 class JwtAuthenticationFilterTests {
@@ -50,6 +58,9 @@ class JwtAuthenticationFilterTests {
 
     @Mock
     private AuthenticationEntryPoint authenticationEntryPoint;
+
+    @Mock
+    private RejectedRequestAuditor rejectedRequestAuditor;
 
     @AfterEach
     void clearSecurityContext() {
@@ -68,6 +79,19 @@ class JwtAuthenticationFilterTests {
         assertSame(request, chain.getRequest());
         assertNull(SecurityContextHolder.getContext().getAuthentication());
         verifyNoInteractions(jwtService, userRepository, authenticationEntryPoint);
+    }
+
+    @Test
+    void otherAuthorizationSchemeIsNotTreatedAsRejectedToken() throws Exception {
+        JwtAuthenticationFilter filter = filter(authenticationEntryPoint);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Basic dXNlcjpwYXNz");
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+        assertSame(request, chain.getRequest());
+        verifyNoInteractions(rejectedRequestAuditor, authenticationEntryPoint);
     }
 
     @Test
@@ -120,11 +144,13 @@ class JwtAuthenticationFilterTests {
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
 
-        filter.doFilter(bearerRequest(), response, chain);
+        MockHttpServletRequest request = bearerRequest();
+        filter.doFilter(request, response, chain);
 
         assertEquals(401, response.getStatus());
         assertNull(chain.getRequest());
         assertNull(SecurityContextHolder.getContext().getAuthentication());
+        verify(rejectedRequestAuditor).tokenRejected(same(request), same(TokenRejection.ACCOUNT_UNAVAILABLE), eq(42L));
     }
 
     @Test
@@ -160,6 +186,43 @@ class JwtAuthenticationFilterTests {
         assertFalse(response.getContentAsString().contains("not-a-token"));
         assertNull(SecurityContextHolder.getContext().getAuthentication());
         verifyNoInteractions(userRepository);
+        verify(rejectedRequestAuditor).tokenRejected(same(request), same(TokenRejection.MALFORMED), isNull());
+    }
+
+    @Test
+    void rejectionReasonDistinguishesForgedExpiredAndForeignTokens() throws Exception {
+        JwtAuthenticationFilter filter = filter(authenticationEntryPoint);
+        Claims expiredClaims = Jwts.claims().subject("42").build();
+
+        doThrow(new SignatureException("bad signature")).when(jwtService).parseAccessToken("signed-token");
+        MockHttpServletRequest forged = bearerRequest();
+        filter.doFilter(forged, new MockHttpServletResponse(), new MockFilterChain());
+
+        doThrow(new ExpiredJwtException(null, expiredClaims, "expired")).when(jwtService).parseAccessToken("signed-token");
+        MockHttpServletRequest expired = bearerRequest();
+        filter.doFilter(expired, new MockHttpServletResponse(), new MockFilterChain());
+
+        doThrow(new IncorrectClaimException(null, expiredClaims, Claims.ISSUER, "other", "wrong issuer"))
+                .when(jwtService).parseAccessToken("signed-token");
+        MockHttpServletRequest foreign = bearerRequest();
+        filter.doFilter(foreign, new MockHttpServletResponse(), new MockFilterChain());
+
+        verify(rejectedRequestAuditor).tokenRejected(same(forged), same(TokenRejection.BAD_SIGNATURE), isNull());
+        verify(rejectedRequestAuditor).tokenRejected(same(expired), same(TokenRejection.EXPIRED), eq(42L));
+        verify(rejectedRequestAuditor).tokenRejected(same(foreign), same(TokenRejection.WRONG_ISSUER), isNull());
+        verifyNoMoreInteractions(rejectedRequestAuditor);
+    }
+
+    @Test
+    void bearerSchemeWithoutTokenIsRecordedAsMissingToken() throws Exception {
+        JwtAuthenticationFilter filter = filter(authenticationEntryPoint);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer   ");
+
+        filter.doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
+
+        verify(rejectedRequestAuditor).tokenRejected(same(request), same(TokenRejection.MISSING_TOKEN), isNull());
+        verifyNoInteractions(jwtService);
     }
 
     @Test
@@ -182,7 +245,7 @@ class JwtAuthenticationFilterTests {
     }
 
     private JwtAuthenticationFilter filter(AuthenticationEntryPoint entryPoint) {
-        return new JwtAuthenticationFilter(jwtService, userRepository, entryPoint);
+        return new JwtAuthenticationFilter(jwtService, userRepository, entryPoint, rejectedRequestAuditor);
     }
 
     private MockHttpServletRequest bearerRequest() {

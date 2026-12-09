@@ -3,6 +3,7 @@ package com.example.resolveX.security;
 import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -17,9 +18,14 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.repository.UserRepository;
+import com.example.resolveX.security.RejectedRequestAuditor.TokenRejection;
 
+import io.jsonwebtoken.ClaimJwtException;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.IncorrectClaimException;
 import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.MissingClaimException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,6 +36,9 @@ import jakarta.servlet.http.HttpServletResponse;
  *
  * <p>The token proves identity only; the account's enabled state, email, and role are reloaded
  * from the database on every request.</p>
+ *
+ * <p>A presented token that is rejected is recorded, with the reason, through
+ * {@link RejectedRequestAuditor}. Requests without an {@code Authorization} header are not.</p>
  */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -39,12 +48,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final UserRepository userRepository;
     private final AuthenticationEntryPoint authenticationEntryPoint;
+    private final RejectedRequestAuditor rejectedRequestAuditor;
 
     public JwtAuthenticationFilter(JwtService jwtService, UserRepository userRepository,
-            AuthenticationEntryPoint authenticationEntryPoint) {
+            AuthenticationEntryPoint authenticationEntryPoint, RejectedRequestAuditor rejectedRequestAuditor) {
         this.jwtService = jwtService;
         this.userRepository = userRepository;
         this.authenticationEntryPoint = authenticationEntryPoint;
+        this.rejectedRequestAuditor = rejectedRequestAuditor;
     }
 
     @Override
@@ -62,30 +73,47 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
         if (parts.length != 2 || parts[1].isBlank()) {
-            reject(request, response, new BadCredentialsException("Missing bearer token"));
+            reject(request, response, TokenRejection.MISSING_TOKEN, null);
             return;
         }
 
+        Claims claims;
         try {
-            Claims claims = jwtService.parseAccessToken(parts[1].trim());
-            JwtPrincipal principal = currentPrincipal(userIdFrom(claims));
-            UsernamePasswordAuthenticationToken authentication =
-                    new UsernamePasswordAuthenticationToken(
-                            principal,
-                            null,
-                            List.of(new SimpleGrantedAuthority("ROLE_" + principal.role().name())));
-            authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-
-            SecurityContext context = SecurityContextHolder.createEmptyContext();
-            context.setAuthentication(authentication);
-            SecurityContextHolder.setContext(context);
-        } catch (JwtException | IllegalArgumentException exception) {
-            reject(request, response, new BadCredentialsException("Invalid bearer token", exception));
+            claims = jwtService.parseAccessToken(parts[1].trim());
+        } catch (ExpiredJwtException exception) {
+            // The signature was verified before expiry was checked, so the subject can be trusted.
+            reject(request, response, TokenRejection.EXPIRED, subjectOf(exception.getClaims()));
             return;
-        } catch (BadCredentialsException exception) {
-            reject(request, response, exception);
+        } catch (JwtException | IllegalArgumentException exception) {
+            reject(request, response, classify(exception), null);
             return;
         }
+
+        long userId;
+        try {
+            userId = userIdFrom(claims);
+        } catch (JwtException | IllegalArgumentException exception) {
+            reject(request, response, TokenRejection.INVALID_CLAIMS, null);
+            return;
+        }
+
+        Optional<JwtPrincipal> current = currentPrincipal(userId);
+        if (current.isEmpty()) {
+            reject(request, response, TokenRejection.ACCOUNT_UNAVAILABLE, userId);
+            return;
+        }
+
+        JwtPrincipal principal = current.get();
+        UsernamePasswordAuthenticationToken authentication =
+                new UsernamePasswordAuthenticationToken(
+                        principal,
+                        null,
+                        List.of(new SimpleGrantedAuthority("ROLE_" + principal.role().name())));
+        authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(authentication);
+        SecurityContextHolder.setContext(context);
 
         filterChain.doFilter(request, response);
     }
@@ -94,11 +122,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
      * Builds the principal from the current database state rather than the token claims, so that
      * disabling, deleting, or changing the role of an account takes effect on the very next request.
      */
-    private JwtPrincipal currentPrincipal(long userId) {
-        User user = userRepository.findById(userId)
+    private Optional<JwtPrincipal> currentPrincipal(long userId) {
+        return userRepository.findById(userId)
                 .filter(User::isEnabled)
-                .orElseThrow(() -> new BadCredentialsException("Bearer token account is unavailable"));
-        return new JwtPrincipal(user.getId(), user.getEmail(), user.getRole());
+                .map(user -> new JwtPrincipal(user.getId(), user.getEmail(), user.getRole()));
     }
 
     /** Validates the required token claims and returns the user ID from the subject. */
@@ -123,9 +150,37 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         return userId;
     }
 
-    private void reject(HttpServletRequest request, HttpServletResponse response,
-            BadCredentialsException exception) throws IOException, ServletException {
+    /** Maps a parsing failure to a reason for the audit log; the caller always sees the same 401. */
+    private static TokenRejection classify(RuntimeException exception) {
+        if (exception instanceof io.jsonwebtoken.security.SecurityException) {
+            return TokenRejection.BAD_SIGNATURE;
+        }
+        if (exception instanceof ClaimJwtException claimException) {
+            return Claims.ISSUER.equals(claimName(claimException))
+                    ? TokenRejection.WRONG_ISSUER
+                    : TokenRejection.INVALID_CLAIMS;
+        }
+        return TokenRejection.MALFORMED;
+    }
+
+    private static String claimName(ClaimJwtException exception) {
+        return exception instanceof IncorrectClaimException incorrect ? incorrect.getClaimName()
+                : exception instanceof MissingClaimException missing ? missing.getClaimName()
+                : null;
+    }
+
+    private static Long subjectOf(Claims claims) {
+        try {
+            return claims == null || claims.getSubject() == null ? null : Long.valueOf(claims.getSubject());
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private void reject(HttpServletRequest request, HttpServletResponse response, TokenRejection reason,
+            Long subjectUserId) throws IOException, ServletException {
         SecurityContextHolder.clearContext();
-        authenticationEntryPoint.commence(request, response, exception);
+        rejectedRequestAuditor.tokenRejected(request, reason, subjectUserId);
+        authenticationEntryPoint.commence(request, response, new BadCredentialsException("Bearer token rejected"));
     }
 }

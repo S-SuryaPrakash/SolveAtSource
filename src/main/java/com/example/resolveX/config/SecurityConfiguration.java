@@ -28,7 +28,8 @@ import com.example.resolveX.security.RestAuthenticationEntryPoint;
  */
 @Configuration
 @EnableMethodSecurity
-@EnableConfigurationProperties({BootstrapAdminProperties.class, JwtProperties.class, LoginRateLimitProperties.class})
+@EnableConfigurationProperties({BootstrapAdminProperties.class, JwtProperties.class, LoginRateLimitProperties.class,
+        RejectedRequestAuditProperties.class})
 public class SecurityConfiguration {
 
     private static final String[] INCIDENT_ROUTES = {"/incident/**", "/incidents/**"};
