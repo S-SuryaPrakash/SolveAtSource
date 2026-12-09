@@ -9,7 +9,9 @@ public enum AuditAction {
     USER_CREATED(AuditEntityType.USER),
     USER_UPDATED(AuditEntityType.USER),
     LOGIN_SUCCEEDED(AuditEntityType.USER),
-    LOGIN_FAILED(AuditEntityType.USER);
+    LOGIN_FAILED(AuditEntityType.USER),
+    /** First sign-in attempt rejected by a rate limit in a window; later rejections are not recorded. */
+    LOGIN_THROTTLED(AuditEntityType.USER);
 
     private final AuditEntityType entityType;
 

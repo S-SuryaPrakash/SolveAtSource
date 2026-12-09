@@ -13,7 +13,9 @@ import com.example.resolveX.dto.UserResponse;
 import com.example.resolveX.entity.User;
 import com.example.resolveX.exception.InvalidCredentialsException;
 import com.example.resolveX.repository.UserRepository;
+import com.example.resolveX.security.ClientAddress;
 import com.example.resolveX.security.JwtService;
+import com.example.resolveX.security.LoginRateLimiter;
 import com.example.resolveX.security.PasswordPolicy;
 
 /** Authenticates local users and creates short-lived access tokens. */
@@ -26,6 +28,7 @@ public class AuthenticationService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AuditService auditService;
+    private final LoginRateLimiter loginRateLimiter;
 
     /**
      * Hash of a random value that no one knows. Unknown emails are checked against it so that every
@@ -35,11 +38,12 @@ public class AuthenticationService {
     private final String unknownUserPasswordHash;
 
     public AuthenticationService(UserRepository userRepository, PasswordEncoder passwordEncoder,
-            JwtService jwtService, AuditService auditService) {
+            JwtService jwtService, AuditService auditService, LoginRateLimiter loginRateLimiter) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.auditService = auditService;
+        this.loginRateLimiter = loginRateLimiter;
         this.unknownUserPasswordHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
@@ -52,6 +56,8 @@ public class AuthenticationService {
     public AuthResponse login(LoginRequest request) {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
         String password = request.password();
+        // Before any database work or hashing, so throttled requests are cheap to reject.
+        loginRateLimiter.checkAllowed(ClientAddress.current(), email);
         Optional<User> account = userRepository.findByEmail(email);
 
         // Always run the hash comparison, even when the outcome is already known, to keep timing uniform.
@@ -66,9 +72,11 @@ public class AuthenticationService {
                 : null;
         if (failure != null) {
             // The caller always gets the same generic error; only the audit log records why.
+            loginRateLimiter.recordFailure(email);
             auditService.recordLoginFailed(email, user, failure);
             throw new InvalidCredentialsException();
         }
+        loginRateLimiter.recordSuccess(email);
         auditService.recordLoginSucceeded(user);
 
         return new AuthResponse(

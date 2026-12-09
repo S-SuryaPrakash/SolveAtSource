@@ -37,7 +37,8 @@ public class AuthenticationController {
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Authentication succeeded", content = @Content(schema = @Schema(implementation = AuthResponse.class))),
             @ApiResponse(responseCode = "400", description = "Request validation failed", content = @Content),
-            @ApiResponse(responseCode = "401", description = "Invalid email or password", content = @Content)
+            @ApiResponse(responseCode = "401", description = "Invalid email or password", content = @Content),
+            @ApiResponse(responseCode = "429", description = "Too many sign-in attempts; retry after the Retry-After header's seconds", content = @Content)
     })
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
         return ResponseEntity.ok(authenticationService.login(request));

@@ -14,8 +14,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 import com.example.resolveX.dto.AuditEventPageResponse;
 import com.example.resolveX.dto.AuditEventResponse;
@@ -25,7 +23,9 @@ import com.example.resolveX.entity.AuditEvent;
 import com.example.resolveX.entity.User;
 import com.example.resolveX.exception.InvalidRequestException;
 import com.example.resolveX.repository.AuditEventRepository;
+import com.example.resolveX.security.ClientAddress;
 import com.example.resolveX.security.JwtPrincipal;
+import com.example.resolveX.security.LoginRateLimiter;
 
 /**
  * Records and queries audit events.
@@ -89,6 +89,15 @@ public class AuditService {
                 null, details);
     }
 
+    /** Records that sign-in was throttled. Written once per limited key and window, not per request. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordLoginThrottled(String attemptedEmail, LoginRateLimiter.Scope scope) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("attemptedEmail", truncate(attemptedEmail));
+        details.put("limit", scope.name());
+        save(AuditAction.LOGIN_THROTTLED, null, null, null, null, details);
+    }
+
     @Transactional(readOnly = true)
     public AuditEventPageResponse search(AuditEntityType entityType, Long entityId, Long actorUserId,
             AuditAction action, Instant from, Instant to, int page, int size) {
@@ -118,7 +127,7 @@ public class AuditService {
     private void save(AuditAction action, Long entityId, Long actorUserId, String actorEmail,
             Map<String, Object> changes, Map<String, Object> details) {
         auditEventRepository.save(new AuditEvent(Instant.now(), actorUserId, actorEmail, action, entityId,
-                changes, details, clientIp()));
+                changes, details, ClientAddress.current()));
     }
 
     private static Specification<AuditEvent> equalTo(String field, Object value) {
@@ -129,16 +138,6 @@ public class AuditService {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         return authentication != null && authentication.getPrincipal() instanceof JwtPrincipal principal
                 ? principal
-                : null;
-    }
-
-    /**
-     * The connecting address. Forwarded headers are not trusted here; behind a reverse proxy,
-     * configure server.forward-headers-strategy so this reflects the real client.
-     */
-    private static String clientIp() {
-        return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
-                ? attributes.getRequest().getRemoteAddr()
                 : null;
     }
 
