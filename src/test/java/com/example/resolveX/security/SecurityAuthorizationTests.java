@@ -231,6 +231,23 @@ class SecurityAuthorizationTests {
     }
 
     @Test
+    void assignmentRequestWithoutAssigneeFieldIsRejectedNotTreatedAsUnassign() throws Exception {
+        User manager = tokens.user(UserRole.INCIDENT_MANAGER);
+        User agent = tokens.user(UserRole.AGENT);
+        long id = createIncidentAs(UserRole.ADMIN);
+        assign(id, agent.getId(), tokens.bearer(manager)).andExpect(status().isOk());
+
+        for (String body : new String[] {"{}", "{\"assignee\":" + agent.getId() + "}", "{\"assigneeId\":\"abc\"}"}) {
+            mockMvc.perform(put("/incidents/" + id + "/assignee").header(HttpHeaders.AUTHORIZATION, tokens.bearer(manager))
+                    .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.detail").value("assigneeId is missing or has an invalid value"));
+        }
+
+        assertEquals(agent.getId(), incidentRepository.findById(id).orElseThrow().getAssignedTo().getId());
+    }
+
+    @Test
     void incidentManagerCannotDeleteIncidents() throws Exception {
         long id = createIncidentAs(UserRole.AGENT);
 

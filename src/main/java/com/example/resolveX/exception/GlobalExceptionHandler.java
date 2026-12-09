@@ -1,5 +1,7 @@
 package com.example.resolveX.exception;
 
+import java.util.regex.Pattern;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -12,10 +14,14 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.exc.MismatchedInputException;
+
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    private static final Pattern FIELD_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,63}");
 
     @ExceptionHandler(IncidentNotFoundException.class)
     public ProblemDetail handleIncidentNotFound(IncidentNotFoundException exception) {
@@ -73,7 +79,30 @@ public class GlobalExceptionHandler {
         if (exception.getMostSpecificCause() instanceof InvalidRequestException invalidRequestException) {
             return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, invalidRequestException.getMessage());
         }
+        String field = fieldName(exception.getMostSpecificCause());
+        if (field != null) {
+            return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, field + " is missing or has an invalid value");
+        }
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Malformed JSON request");
+    }
+
+    /**
+     * The JSON field a well-formed body got wrong (missing required field or wrong type), for a useful
+     * 400. Only plain identifiers are echoed, so request content is never reflected back.
+     */
+    private static String fieldName(Throwable cause) {
+        if (!(cause instanceof MismatchedInputException mismatch) || mismatch.getPath().isEmpty()) {
+            return null;
+        }
+        StringBuilder field = new StringBuilder();
+        for (JacksonException.Reference reference : mismatch.getPath()) {
+            String name = reference.getPropertyName();
+            if (name == null || !FIELD_NAME.matcher(name).matches()) {
+                return null;
+            }
+            field.append(field.isEmpty() ? "" : ".").append(name);
+        }
+        return field.toString();
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)

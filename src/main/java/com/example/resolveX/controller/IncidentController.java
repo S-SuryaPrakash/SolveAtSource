@@ -98,7 +98,7 @@ public class IncidentController {
 
     @PutMapping("/{id}/assignee")
     @Operation(summary = "Assign, claim, or unassign an incident",
-            description = "ADMIN and INCIDENT_MANAGER: assign to any enabled ADMIN, INCIDENT_MANAGER, or AGENT, or unassign (assigneeId null). "
+            description = "ADMIN and INCIDENT_MANAGER: assign to any enabled ADMIN, INCIDENT_MANAGER, or AGENT, or unassign by sending {\"assigneeId\": null}; a body without assigneeId is rejected. "
                     + "AGENT: claim an unassigned incident (assigneeId = own ID) or release one assigned to them.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Assignment updated"),
