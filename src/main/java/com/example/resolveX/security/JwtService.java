@@ -15,6 +15,7 @@ import com.example.resolveX.entity.User;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.io.DecodingException;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 
@@ -82,7 +83,7 @@ public class JwtService {
         byte[] keyBytes;
         try {
             keyBytes = Decoders.BASE64.decode(secret);
-        } catch (IllegalArgumentException exception) {
+        } catch (DecodingException | IllegalArgumentException exception) {
             throw new IllegalStateException("JWT_SECRET must be Base64 encoded", exception);
         }
         if (keyBytes.length < 32) {
