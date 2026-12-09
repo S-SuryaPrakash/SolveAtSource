@@ -512,7 +512,7 @@ Rules:
 Production follow-ups:
 
 - ~~Run the application with a database role that has only `INSERT` and
-  `SELECT` on `audit_events`.~~ Done; see section 10.1.
+  `SELECT` on `audit_events`.~~ Done; see section 10.2.
 - Behind a reverse proxy, configure `server.forward-headers-strategy` so
   `client_ip` reflects the real client.
 - Decide a retention period (for example, at least one year) and archive
@@ -651,9 +651,40 @@ Requirements:
   is a tightly controlled operational requirement. Docker Compose publishes it
   on `127.0.0.1` only, for local tools.
 - Run the application database user with only the rights ResolveX needs; it
-  must not be a PostgreSQL superuser (section 10.1).
+  must not be a PostgreSQL superuser (section 10.2).
 
-### 10.1 Database accounts
+### 10.1 Network layout and reverse proxy
+
+```text
+client --HTTPS--> nginx (8443; 8080 redirects) --edge--> app:8083 --backend (internal)--> postgres:5432
+```
+
+- **Only nginx publishes ports.** The application and PostgreSQL publish none, so they
+  are reachable only through nginx and from inside Docker. The `backend` network is
+  `internal`, so PostgreSQL has no route outside Docker at all.
+- **TLS** terminates at nginx (TLS 1.2/1.3). Locally it uses a self-signed
+  certificate created by `sh docker/nginx/generate-dev-cert.sh` (git-ignored);
+  elsewhere, mount a real certificate into `docker/nginx/certs`.
+- **Client address:** nginx overwrites `X-Forwarded-For` with the address it observed,
+  and the application trusts forwarded headers only from nginx's fixed address
+  (`SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES`). Login throttling and the audit log
+  therefore use the real client address, and clients cannot spoof it. On Docker
+  Desktop every host connection arrives from Docker's gateway address, so locally all
+  clients share one address; on a Linux host nginx sees real client addresses.
+- **Edge protection:** a coarse per-address limit on `/auth/login` (2 requests/s,
+  burst 10) and on the API (30/s, burst 60) in front of the application's own sign-in
+  throttling; 64 KB request bodies; short client timeouts; `server_tokens off`.
+- **Security headers** are set once, by nginx: `X-Content-Type-Options`,
+  `X-Frame-Options`, `Referrer-Policy`, `Content-Security-Policy: frame-ancestors
+  'none'`, and HSTS when `HSTS_HEADER_VALUE` is set (leave it empty for `localhost`).
+- **Database tools:** PostgreSQL is not published by default. To use pgAdmin or `psql`
+  from this machine, add the override, which publishes it on `127.0.0.1` only:
+  `docker compose -f docker-compose.yml -f docker-compose.db-tools.yml up -d`.
+
+The API and Swagger UI are at `https://localhost:8443` (for example,
+`https://localhost:8443/swagger-ui.html`).
+
+### 10.2 Database accounts
 
 ResolveX uses three PostgreSQL accounts, each with only the rights it needs:
 

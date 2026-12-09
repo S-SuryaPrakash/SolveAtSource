@@ -1,0 +1,13 @@
+# Optional: expose PostgreSQL to tools on this machine only (pgAdmin, psql, IDE database views).
+#   docker compose -f docker-compose.yml -f docker-compose.db-tools.yml up -d
+# The backend network is internal, so the port is published through an extra, host-only network.
+services:
+  postgres:
+    networks:
+      - backend
+      - dbtools
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
+networks:
+  dbtools: {}

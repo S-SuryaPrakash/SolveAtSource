@@ -1,0 +1,3 @@
+# Generated TLS keys and certificates must never be committed.
+*
+!.gitignore

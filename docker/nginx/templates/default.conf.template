@@ -1,0 +1,79 @@
+# ResolveX reverse proxy: the only service reachable from outside Docker.
+# Rendered by the nginx image at start-up; only ${HTTPS_PORT} and ${HSTS_HEADER_VALUE} are substituted.
+# Named default.conf.template so it replaces the image's stock default.conf (its welcome-page server
+# would otherwise answer requests for "localhost").
+
+server_tokens off;
+
+# Coarse flood guards in front of the application's own, finer limits.
+limit_req_zone $binary_remote_addr zone=login:10m rate=2r/s;
+limit_req_zone $binary_remote_addr zone=api:10m rate=30r/s;
+limit_req_status 429;
+
+# Requests are small JSON; cap size and slow-client time.
+client_max_body_size 64k;
+client_body_timeout 10s;
+client_header_timeout 10s;
+send_timeout 30s;
+
+upstream resolvex_app {
+    server app:8083;
+    keepalive 16;
+}
+
+# Plain HTTP only redirects to HTTPS.
+server {
+    listen 80;
+    server_name _;
+    return 301 https://$host:${HTTPS_PORT}$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name _;
+
+    ssl_certificate /etc/nginx/certs/server.crt;
+    ssl_certificate_key /etc/nginx/certs/server.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1h;
+    ssl_session_tickets off;
+    keepalive_timeout 30s;
+
+    # Empty by default: HSTS on "localhost" would force HTTPS for every local site. Set
+    # HSTS_HEADER_VALUE="max-age=31536000; includeSubDomains" for real domains.
+    add_header Strict-Transport-Security "${HSTS_HEADER_VALUE}" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+    # nginx is the single source of these headers (also on its own error pages); drop the
+    # application's copies so responses carry each header once and HSTS follows HSTS_HEADER_VALUE.
+    proxy_hide_header Strict-Transport-Security;
+    proxy_hide_header X-Content-Type-Options;
+    proxy_hide_header X-Frame-Options;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $http_host;
+    # Overwrite, never append: whatever X-Forwarded-For a client sends is discarded here, so the
+    # application only ever sees the address nginx itself observed.
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Port ${HTTPS_PORT};
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 30s;
+
+    location = /auth/login {
+        limit_req zone=login burst=10 nodelay;
+        proxy_pass http://resolvex_app;
+    }
+
+    location / {
+        limit_req zone=api burst=60 nodelay;
+        proxy_pass http://resolvex_app;
+    }
+}

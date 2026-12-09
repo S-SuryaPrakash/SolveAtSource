@@ -7,7 +7,7 @@
 #                      audit_events, it cannot disable the append-only triggers either.
 #
 # The official postgres image runs this automatically on a fresh data volume. It is idempotent, so
-# it can also be run against an existing database (see README section 10):
+# it can also be run against an existing database (see README section 10.2):
 #   docker compose exec postgres sh /docker-entrypoint-initdb.d/10-create-app-roles.sh
 set -eu
 
