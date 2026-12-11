@@ -10,3 +10,4 @@ public record JwtProperties(
         long expirationMinutes
 ) {
 }
+

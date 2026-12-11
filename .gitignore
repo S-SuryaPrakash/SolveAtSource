@@ -34,3 +34,6 @@ build/
 
 ### Local environment secrets ###
 .env
+
+### Local profile README draft ###
+github-profile-README.md
