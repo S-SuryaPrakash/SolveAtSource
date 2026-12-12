@@ -50,7 +50,7 @@ public class IncidentController {
             @Parameter(description = "Exact status filter: New, Work In Progress, Solution Proposed, Closed, or Cancelled", example = "Work In Progress") @RequestParam(required = false) String status,
             @Parameter(description = "Exact priority filter: P4 - Low, P3 - Medium, P2 - High, or P1 - Critical", example = "P2 - High") @RequestParam(required = false) String priority,
             @Parameter(description = "Exact category filter", example = "NETWORK") @RequestParam(required = false) String category,
-            @Parameter(description = "Case-insensitive partial title filter", example = "outage") @RequestParam(required = false) String title,
+            @Parameter(description = "Case-insensitive \"title contains\" filter; * matches any characters (for example disk*full). Other characters, including % and _, match literally.", example = "outage") @RequestParam(required = false) String title,
             @Parameter(description = "Field used for sorting: id, title, description, status, priority, category, createdAt, or updatedAt", example = "createdAt") @RequestParam(defaultValue = "id") String sortBy,
             @Parameter(description = "Sort order: asc or desc", example = "desc") @RequestParam(defaultValue = "asc") String sortDirection,
             @Parameter(description = "Optional field used to group the current page; supports the same fields as sortBy", example = "priority") @RequestParam(required = false) String groupBy) {

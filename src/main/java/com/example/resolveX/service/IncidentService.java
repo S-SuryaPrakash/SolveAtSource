@@ -35,6 +35,9 @@ import com.example.resolveX.security.JwtPrincipal;
 public class IncidentService {
 
     private static final int MAX_PAGE_SIZE = 50;
+    private static final char LIKE_ESCAPE = '\\';
+    /** The only wildcard users type in searches; it matches any run of characters. */
+    private static final char SEARCH_WILDCARD = '*';
 
     private final IncidentRepository incidentRepository;
     private final UserRepository userRepository;
@@ -252,11 +255,32 @@ public class IncidentService {
                 : criteriaBuilder.equal(root.get(field), value);
     }
 
+    /**
+     * Case-insensitive "title contains" filter. {@value #SEARCH_WILDCARD} in the search text matches
+     * any run of characters, so {@code disk*full} finds "disk-full" and "disk full"; every other
+     * character, including SQL's own {@code %} and {@code _}, matches only itself.
+     */
     private Specification<Incident> titleContains(String title) {
         return (root, query, criteriaBuilder) -> title == null || title.isBlank()
                 ? criteriaBuilder.conjunction()
                 : criteriaBuilder.like(criteriaBuilder.lower(root.get("title")),
-                        "%" + title.trim().toLowerCase(Locale.ROOT) + "%");
+                        containsPattern(title.trim().toLowerCase(Locale.ROOT)), LIKE_ESCAPE);
+    }
+
+    /** Builds a LIKE pattern for "contains", where only {@value #SEARCH_WILDCARD} acts as a wildcard. */
+    static String containsPattern(String search) {
+        StringBuilder pattern = new StringBuilder(search.length() + 8).append('%');
+        for (char character : search.toCharArray()) {
+            if (character == SEARCH_WILDCARD) {
+                pattern.append('%');
+            } else {
+                if (character == LIKE_ESCAPE || character == '%' || character == '_') {
+                    pattern.append(LIKE_ESCAPE);
+                }
+                pattern.append(character);
+            }
+        }
+        return pattern.append('%').toString();
     }
 
     private Sort.Direction parseSortDirection(String sortDirection) {

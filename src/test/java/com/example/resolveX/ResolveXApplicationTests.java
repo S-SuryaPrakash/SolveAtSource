@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -131,6 +132,44 @@ class ResolveXApplicationTests {
 	private static void assertSameTimestamps(String writeResponse, String readBack) {
 		assertEquals(text(readBack, "createdAt"), text(writeResponse, "createdAt"));
 		assertEquals(text(readBack, "updatedAt"), text(writeResponse, "updatedAt"));
+	}
+
+	@Test
+	void titleSearchIsContainsWithStarAsTheOnlyWildcard() throws Exception {
+		String tag = "lk" + System.nanoTime();
+		for (String title : new String[] {tag + " 100% CPU", tag + " 1000 users", tag + " disk_full", tag + " disk-full",
+				tag + " disk full", tag + " back\slash", tag + " backslash"}) {
+			mockMvc.perform(post("/incidents").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"title\":\"" + title.replace("\\", "\\\\")
+							+ "\",\"description\":\"x\",\"status\":\"New\",\"priority\":\"P3 - Medium\",\"category\":\"LIKE\"}"))
+					.andExpect(status().isOk());
+		}
+
+		// Plain text is a "contains" match; a leading or trailing * changes nothing.
+		List<String> hundred = List.of(tag + " 100% CPU", tag + " 1000 users");
+		assertEquals(hundred, titlesMatching(tag + " 100"));
+		assertEquals(hundred, titlesMatching(tag + " *100"));
+		assertEquals(hundred, titlesMatching(tag + " 100*"));
+		// * in the middle matches any run of characters.
+		assertEquals(List.of(tag + " disk_full", tag + " disk-full", tag + " disk full"), titlesMatching(tag + " disk*full"));
+		// SQL's own wildcards and the escape character match only themselves.
+		assertEquals(List.of(tag + " 100% CPU"), titlesMatching(tag + " 100%"));
+		assertEquals(List.of(tag + " disk_full"), titlesMatching(tag + " disk_full"));
+		assertEquals(List.of(tag + " back\slash"), titlesMatching(tag + " back\slash"));
+		assertEquals(List.of(), titlesMatching(tag + " 1__"));
+		for (String title : titlesMatching("%")) {
+			assertTrue(title.contains("%"), "a lone % must not match every incident: " + title);
+		}
+		for (String title : titlesMatching("_")) {
+			assertTrue(title.contains("_"), "a lone _ must not match every incident: " + title);
+		}
+	}
+
+	private List<String> titlesMatching(String search) throws Exception {
+		String body = mockMvc.perform(get("/incidents").param("title", search).param("size", "50"))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+		return JsonPath.read(body, "$.items[*].title");
 	}
 
 	@Test
