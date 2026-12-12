@@ -694,7 +694,13 @@ client --HTTPS--> nginx (8443; 8080 redirects) --edge--> app:8083 --backend (int
   `internal`, so PostgreSQL has no route outside Docker at all.
 - **TLS** terminates at nginx (TLS 1.2/1.3). Locally it uses a self-signed
   certificate created by `sh docker/nginx/generate-dev-cert.sh` (git-ignored);
-  elsewhere, mount a real certificate into `docker/nginx/certs`.
+  elsewhere, mount a real certificate into `docker/nginx/certs`. The local
+  certificate is server-only (`CA:FALSE`) and valid only for `localhost` and
+  `127.0.0.1`, so it is safe to trust on a development machine. To remove the
+  browser warning on Windows, run once in PowerShell:
+  `Import-Certificate -FilePath docker
+ginx\certs\server.crt -CertStoreLocation Cert:\CurrentUser\Root`
+  (Firefox also needs `security.enterprise_roots.enabled` set to `true`).
 - **Client address:** nginx overwrites `X-Forwarded-For` with the address it observed,
   and the application trusts forwarded headers only from nginx's fixed address
   (`SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES`). Login throttling and the audit log
