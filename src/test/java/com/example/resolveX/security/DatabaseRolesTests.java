@@ -97,7 +97,7 @@ class DatabaseRolesTests {
         mockMvc.perform(post("/incidents").header(HttpHeaders.AUTHORIZATION, token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"title\":\"Roles test\",\"category\":\"ROLES\"}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isCreated());
 
         assertEquals(before + 1, jdbcTemplate.queryForObject("SELECT count(*) FROM audit_events", Long.class));
     }

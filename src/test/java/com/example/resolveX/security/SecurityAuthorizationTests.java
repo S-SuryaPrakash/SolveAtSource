@@ -350,7 +350,7 @@ class SecurityAuthorizationTests {
 
         mockMvc.perform(post("/incidents").header(HttpHeaders.AUTHORIZATION, tokens.bearer(agent))
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.createdBy.id").value(agent.getId()))
                 .andExpect(jsonPath("$.createdBy.name").value(agent.getName()))
                 .andExpect(jsonPath("$.createdBy.email").doesNotExist())
@@ -493,7 +493,7 @@ class SecurityAuthorizationTests {
     private long createIncidentAs(String bearer) throws Exception {
         String body = mockMvc.perform(post("/incidents").header(HttpHeaders.AUTHORIZATION, bearer)
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(body, "$.id")).longValue();
     }

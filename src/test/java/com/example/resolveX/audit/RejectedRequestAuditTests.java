@@ -231,7 +231,7 @@ class RejectedRequestAuditTests {
     private long createIncident(String bearer) throws Exception {
         String body = perform(post("/incidents").header(HttpHeaders.AUTHORIZATION, bearer)
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(body, "$.id")).longValue();
     }

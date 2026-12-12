@@ -1,8 +1,10 @@
 package com.example.resolveX;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -15,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
@@ -90,7 +93,7 @@ class ResolveXApplicationTests {
 				.content("""
 						{"title":"Timestamp check","description":"before","status":"New","priority":"P3 - Medium","category":"TIME"}
 						"""))
-				.andExpect(status().isOk())
+				.andExpect(status().isCreated())
 				.andReturn().getResponse().getContentAsString();
 		long id = ((Number) JsonPath.read(created, "$.id")).longValue();
 		assertEquals(text(created, "createdAt"), text(created, "updatedAt"),
@@ -142,7 +145,7 @@ class ResolveXApplicationTests {
 			mockMvc.perform(post("/incidents").contentType(MediaType.APPLICATION_JSON)
 					.content("{\"title\":\"" + title.replace("\\", "\\\\")
 							+ "\",\"description\":\"x\",\"status\":\"New\",\"priority\":\"P3 - Medium\",\"category\":\"LIKE\"}"))
-					.andExpect(status().isOk());
+					.andExpect(status().isCreated());
 		}
 
 		// Plain text is a "contains" match; a leading or trailing * changes nothing.
@@ -170,6 +173,26 @@ class ResolveXApplicationTests {
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getContentAsString();
 		return JsonPath.read(body, "$.items[*].title");
+	}
+
+	@Test
+	void creatingAnIncidentReturns201WithItsCanonicalLocation() throws Exception {
+		for (String route : new String[] {"/incidents", "/incident"}) {
+			MvcResult result = mockMvc.perform(post(route).contentType(MediaType.APPLICATION_JSON)
+					.content("""
+							{"title":"Created check","description":"x","status":"New","priority":"P3 - Medium","category":"CREATED"}
+							"""))
+					.andExpect(status().isCreated())
+					.andReturn();
+			long id = ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.id")).longValue();
+			String location = result.getResponse().getHeader(HttpHeaders.LOCATION);
+
+			assertNotNull(location, "201 must say where the new incident is");
+			assertTrue(location.endsWith("/incidents/" + id), route + " -> " + location);
+			mockMvc.perform(get(URI.create(location).getPath()))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.id").value(id));
+		}
 	}
 
 	@Test
@@ -236,7 +259,7 @@ class ResolveXApplicationTests {
 				.content("""
 						{"title":"%s","description":"Network outage","status":"New","priority":"P2 - High","category":"NETWORK"}
 						""".formatted("T".repeat(120))))
-				.andExpect(status().isOk());
+				.andExpect(status().isCreated());
 	}
 
 	@Test
@@ -246,14 +269,14 @@ class ResolveXApplicationTests {
 				.content("""
 						{"title":"Filter by New","description":"Network outage","status":"New","priority":"P2 - High","category":"NETWORK"}
 						"""))
-				.andExpect(status().isOk());
+				.andExpect(status().isCreated());
 
 		mockMvc.perform(post("/incident")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"title":"Filter by Closed","description":"Power issue","status":"Closed","priority":"P4 - Low","category":"POWER"}
 						"""))
-				.andExpect(status().isOk());
+				.andExpect(status().isCreated());
 
 		mockMvc.perform(get("/incidents")
 				.param("status", "New")
@@ -272,14 +295,14 @@ class ResolveXApplicationTests {
 				.content("""
 						{"title":"Network outage in east wing","description":"Server down","status":"New","priority":"P2 - High","category":"NETWORK"}
 						"""))
-				.andExpect(status().isOk());
+				.andExpect(status().isCreated());
 
 		mockMvc.perform(post("/incident")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"title":"Power failure backup generator","description":"Power issue","status":"Closed","priority":"P4 - Low","category":"POWER"}
 						"""))
-				.andExpect(status().isOk());
+				.andExpect(status().isCreated());
 
 		mockMvc.perform(get("/incidents")
 				.param("category", "NETWORK")
@@ -297,7 +320,7 @@ class ResolveXApplicationTests {
 					.content("""
 							{"title":"Pagination Incident %d","description":"Test %d","status":"New","priority":"P2 - High","category":"PAGINATION_TEST"}
 							""".formatted(i, i)))
-					.andExpect(status().isOk());
+					.andExpect(status().isCreated());
 		}
 
 		mockMvc.perform(get("/incidents")
@@ -318,10 +341,10 @@ class ResolveXApplicationTests {
 	void getIncidentsSortsByAnySupportedField() throws Exception {
 		mockMvc.perform(post("/incident").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"title\":\"Zulu sort\",\"description\":\"z\",\"status\":\"New\",\"priority\":\"P4 - Low\",\"category\":\"SORT_TEST\"}"))
-				.andExpect(status().isOk());
+				.andExpect(status().isCreated());
 		mockMvc.perform(post("/incident").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"title\":\"Alpha sort\",\"description\":\"a\",\"status\":\"Closed\",\"priority\":\"P2 - High\",\"category\":\"SORT_TEST\"}"))
-				.andExpect(status().isOk());
+				.andExpect(status().isCreated());
 
 		mockMvc.perform(get("/incidents").param("category", "SORT_TEST")
 				.param("sortBy", "title").param("sortDirection", "desc"))
@@ -334,10 +357,10 @@ class ResolveXApplicationTests {
 	void getIncidentsGroupsTheCurrentPageByPriority() throws Exception {
 		mockMvc.perform(post("/incident").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"title\":\"High group\",\"description\":\"test\",\"status\":\"New\",\"priority\":\"P2 - High\",\"category\":\"GROUP_TEST\"}"))
-				.andExpect(status().isOk());
+				.andExpect(status().isCreated());
 		mockMvc.perform(post("/incident").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"title\":\"Low group\",\"description\":\"test\",\"status\":\"New\",\"priority\":\"P4 - Low\",\"category\":\"GROUP_TEST\"}"))
-				.andExpect(status().isOk());
+				.andExpect(status().isCreated());
 
 		mockMvc.perform(get("/incidents").param("category", "GROUP_TEST")
 				.param("sortBy", "priority").param("groupBy", "priority"))

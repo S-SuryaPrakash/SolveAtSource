@@ -1,5 +1,6 @@
 package com.example.resolveX.controller;
 
+import java.net.URI;
 import jakarta.validation.Valid;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import com.example.resolveX.dto.IncidentAssignmentRequest;
 import com.example.resolveX.dto.IncidentRequest;
@@ -71,13 +73,18 @@ public class IncidentController {
     @PostMapping
     @Operation(summary = "Create an incident")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Incident created", content = @Content(schema = @Schema(implementation = IncidentResponse.class))),
+            @ApiResponse(responseCode = "201", description = "Incident created; Location points to /incidents/{id}", content = @Content(schema = @Schema(implementation = IncidentResponse.class))),
             @ApiResponse(responseCode = "400", description = "Request validation failed", content = @Content)
     })
     public ResponseEntity<IncidentResponse> createIncident(@Valid @RequestBody IncidentRequest request,
             @Parameter(hidden = true) @AuthenticationPrincipal JwtPrincipal principal) {
-        IncidentResponse response = incidentService.createIncident(request, principal);
-        return ResponseEntity.ok(response);
+        IncidentResponse created = incidentService.createIncident(request, principal);
+        // Always the canonical /incidents path, even when the legacy /incident route was used.
+        URI location = ServletUriComponentsBuilder.fromCurrentContextPath()
+                .path("/incidents/{id}")
+                .buildAndExpand(created.id())
+                .toUri();
+        return ResponseEntity.created(location).body(created);
     }
 
     @PutMapping("/{id}")

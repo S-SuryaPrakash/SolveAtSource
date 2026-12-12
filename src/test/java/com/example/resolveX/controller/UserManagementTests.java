@@ -239,7 +239,7 @@ class UserManagementTests {
 
         mockMvc.perform(post("/incidents").header(HttpHeaders.AUTHORIZATION, token)
                 .contentType(MediaType.APPLICATION_JSON).content(incident))
-                .andExpect(status().isOk());
+                .andExpect(status().isCreated());
     }
 
     @Test
@@ -336,7 +336,7 @@ class UserManagementTests {
                 + "\",\"priority\":\"P3 - Medium\",\"category\":\"USERS\"}";
         String body = mockMvc.perform(post("/incidents").header(HttpHeaders.AUTHORIZATION, tokens.bearer(agent))
                 .contentType(MediaType.APPLICATION_JSON).content(json))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(body, "$.id")).longValue();
     }

@@ -171,7 +171,7 @@ class AuditLogTests {
         String body = mockMvc.perform(post("/incidents").header(HttpHeaders.AUTHORIZATION, admin)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(INCIDENT_JSON.replace("Audit test", "Leaked " + secret).replace("original", "password is " + secret)))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         long id = ((Number) JsonPath.read(body, "$.id")).longValue();
         mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, admin)
@@ -343,7 +343,7 @@ class AuditLogTests {
     private long createIncident(String bearer) throws Exception {
         String body = mockMvc.perform(post("/incidents").header(HttpHeaders.AUTHORIZATION, bearer)
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(body, "$.id")).longValue();
     }
