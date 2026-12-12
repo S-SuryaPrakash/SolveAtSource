@@ -698,8 +698,7 @@ client --HTTPS--> nginx (8443; 8080 redirects) --edge--> app:8083 --backend (int
   certificate is server-only (`CA:FALSE`) and valid only for `localhost` and
   `127.0.0.1`, so it is safe to trust on a development machine. To remove the
   browser warning on Windows, run once in PowerShell:
-  `Import-Certificate -FilePath docker
-ginx\certs\server.crt -CertStoreLocation Cert:\CurrentUser\Root`
+  `Import-Certificate -FilePath docker\nginx\certs\server.crt -CertStoreLocation Cert:\CurrentUser\Root`
   (Firefox also needs `security.enterprise_roots.enabled` set to `true`).
 - **Client address:** nginx overwrites `X-Forwarded-For` with the address it observed,
   and the application trusts forwarded headers only from nginx's fixed address
