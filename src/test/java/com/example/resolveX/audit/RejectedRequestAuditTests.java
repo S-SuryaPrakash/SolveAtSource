@@ -183,6 +183,27 @@ class RejectedRequestAuditTests {
     }
 
     @Test
+    void staleTokenIsIgnoredOnPublicRoutesButStillRejectedOnProtectedOnes() throws Exception {
+        User agent = tokens.user(UserRole.AGENT, "stale-token");
+        SecretKey ourKey = Keys.hmacShaKeyFor(Decoders.BASE64.decode(jwtSecret));
+        String expired = "Bearer " + token(agent, ourKey, jwtIssuer, Instant.now().minusSeconds(60));
+        String forged = "Bearer " + token(agent, Jwts.SIG.HS256.key().build(), jwtIssuer, Instant.now().plusSeconds(600));
+
+        for (String stale : List.of(expired, forged)) {
+            // A client still sending its old token can sign in again and read the API docs.
+            perform(post("/auth/login").header(HttpHeaders.AUTHORIZATION, stale)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"email\":\"%s\",\"password\":\"test-password-stale-token\"}".formatted(agent.getEmail())))
+                    .andExpect(status().isOk());
+            perform(get("/v3/api-docs").header(HttpHeaders.AUTHORIZATION, stale)).andExpect(status().isOk());
+        }
+        assertEquals(0, rows("TOKEN_REJECTED").size(), "a token ignored on a public route is not a rejection");
+
+        perform(get("/incidents").header(HttpHeaders.AUTHORIZATION, expired)).andExpect(status().isUnauthorized());
+        assertEquals(1, rows("TOKEN_REJECTED").size());
+    }
+
+    @Test
     void floodOfRejectedTokensIsRefusedButOnlyRecordedUpToTheCap() throws Exception {
         for (int i = 0; i < PER_SOURCE_MAX * 4; i++) {
             perform(get("/incidents").header(HttpHeaders.AUTHORIZATION, "Bearer not-a-token-" + i))

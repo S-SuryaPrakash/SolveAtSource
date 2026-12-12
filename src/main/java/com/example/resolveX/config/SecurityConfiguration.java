@@ -16,6 +16,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.security.JwtAuthenticationFilter;
+import com.example.resolveX.security.PublicEndpoints;
 import com.example.resolveX.security.RestAccessDeniedHandler;
 import com.example.resolveX.security.RestAuthenticationEntryPoint;
 
@@ -33,7 +34,6 @@ import com.example.resolveX.security.RestAuthenticationEntryPoint;
 public class SecurityConfiguration {
 
     private static final String[] INCIDENT_ROUTES = {"/incident/**", "/incidents/**"};
-    private static final String[] API_DOCUMENTATION_ROUTES = {"/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html"};
 
     private static final String ADMIN = UserRole.ADMIN.name();
     private static final String INCIDENT_MANAGER = UserRole.INCIDENT_MANAGER.name();
@@ -53,11 +53,8 @@ public class SecurityConfiguration {
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
                 .authorizeHttpRequests(authorize -> authorize
-                        // Public routes.
-                        .requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/health").permitAll()
-                        .requestMatchers(API_DOCUMENTATION_ROUTES).permitAll()
-                        .requestMatchers("/error").permitAll()
+                        // Public routes (sign-in, health, API docs, error page); bearer tokens are ignored on them.
+                        .requestMatchers(PublicEndpoints.MATCHER).permitAll()
 
                         // Incidents.
                         .requestMatchers(HttpMethod.GET, INCIDENT_ROUTES).hasAnyRole(ADMIN, INCIDENT_MANAGER, AGENT, VIEWER)

@@ -39,6 +39,9 @@ import jakarta.servlet.http.HttpServletResponse;
  *
  * <p>A presented token that is rejected is recorded, with the reason, through
  * {@link RejectedRequestAuditor}. Requests without an {@code Authorization} header are not.</p>
+ *
+ * <p>Tokens are not processed at all on {@link PublicEndpoints}: those routes need no identity, and
+ * rejecting a stale token there would stop a client from signing in again.</p>
  */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -56,6 +59,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         this.userRepository = userRepository;
         this.authenticationEntryPoint = authenticationEntryPoint;
         this.rejectedRequestAuditor = rejectedRequestAuditor;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return PublicEndpoints.MATCHER.matches(request);
     }
 
     @Override

@@ -640,6 +640,12 @@ lacks the role or assignment required by the action. Error responses must not
 include token contents, secrets, password information, or implementation stack
 traces.
 
+Bearer tokens are ignored on public routes (sign-in, health, API docs, the error
+page), which are listed once in `PublicEndpoints` and used by both the route rules
+and the token filter. A client still sending an expired or invalid token can
+therefore sign in again instead of getting `401`; the same token is still
+rejected on every protected route.
+
 ## 10. Configuration, Docker, and Operational Security
 
 Add environment variables to `.env.example` only as safe placeholders:
