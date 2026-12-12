@@ -43,6 +43,9 @@ class DatabaseRolesTests {
     private static final String APP = "resolvex_app";
     private static final String APP_PASSWORD = "app-test-password";
 
+    // The with* calls return this same container, which @Testcontainers stops after the class runs.
+    // The compiler can't see that, so it reports the new container as never closed.
+    @SuppressWarnings("resource")
     @Container
     static final PostgreSQLContainer postgreSQL = new PostgreSQLContainer("postgres:17-alpine")
             .withEnv("DB_MIGRATION_USER", OWNER)
