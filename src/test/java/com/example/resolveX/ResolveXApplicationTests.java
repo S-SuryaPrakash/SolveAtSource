@@ -1,5 +1,10 @@
 package com.example.resolveX;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.LocalDateTime;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -16,6 +21,8 @@ import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.repository.UserRepository;
 import com.example.resolveX.security.JwtService;
 import com.example.resolveX.support.TestAccessTokens;
+
+import com.jayway.jsonpath.JsonPath;
 
 import jakarta.servlet.Filter;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -74,6 +81,56 @@ class ResolveXApplicationTests {
 
 	@Test
 	void contextLoads() {
+	}
+
+	@Test
+	void writeResponsesReturnTheTimestampsThatWereStored() throws Exception {
+		String created = mockMvc.perform(post("/incidents").contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"title":"Timestamp check","description":"before","status":"New","priority":"P3 - Medium","category":"TIME"}
+						"""))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+		long id = ((Number) JsonPath.read(created, "$.id")).longValue();
+		assertEquals(text(created, "createdAt"), text(created, "updatedAt"),
+				"a new incident is created and last updated at the same instant");
+		assertSameTimestamps(created, getIncident(id));
+
+		Thread.sleep(5);
+		String updated = mockMvc.perform(put("/incidents/" + id).contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"title":"Timestamp check","description":"after","status":"Work In Progress","priority":"P3 - Medium","category":"TIME"}
+						"""))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+		assertTrue(LocalDateTime.parse(text(updated, "updatedAt"))
+				.isAfter(LocalDateTime.parse(text(created, "updatedAt"))),
+				"an update moves updatedAt forward in its own response");
+		assertSameTimestamps(updated, getIncident(id));
+
+		long agentId = new TestAccessTokens(userRepository, passwordEncoder, jwtService).user(UserRole.AGENT).getId();
+		Thread.sleep(5);
+		String assigned = mockMvc.perform(put("/incidents/" + id + "/assignee").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"assigneeId\":" + agentId + "}"))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+		assertTrue(LocalDateTime.parse(text(assigned, "updatedAt"))
+				.isAfter(LocalDateTime.parse(text(updated, "updatedAt"))));
+		assertSameTimestamps(assigned, getIncident(id));
+	}
+
+	private String getIncident(long id) throws Exception {
+		return mockMvc.perform(get("/incidents/" + id)).andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+	}
+
+	private static String text(String json, String field) {
+		return JsonPath.read(json, "$." + field);
+	}
+
+	private static void assertSameTimestamps(String writeResponse, String readBack) {
+		assertEquals(text(readBack, "createdAt"), text(writeResponse, "createdAt"));
+		assertEquals(text(readBack, "updatedAt"), text(writeResponse, "updatedAt"));
 	}
 
 	@Test

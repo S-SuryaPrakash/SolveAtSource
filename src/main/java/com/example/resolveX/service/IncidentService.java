@@ -130,7 +130,8 @@ public class IncidentService {
         existing.setStatus(request == null || request.status() == null ? existing.getStatus() : request.status());
         existing.setPriority(request == null || request.priority() == null ? existing.getPriority() : request.priority());
         existing.setCategory(request == null || request.category() == null || request.category().isBlank() ? existing.getCategory() : request.category());
-        Incident saved = incidentRepository.save(existing);
+        // Flush now so @PreUpdate sets updatedAt before the response is built from this entity.
+        Incident saved = incidentRepository.saveAndFlush(existing);
         auditService.recordChanges(AuditAction.INCIDENT_UPDATED, id, before, AuditSnapshots.of(saved));
         return toResponse(saved);
     }
@@ -157,7 +158,8 @@ public class IncidentService {
             }
         }
         incident.setAssignedTo(assigneeId == null ? null : assignableUser(assigneeId));
-        Incident saved = incidentRepository.save(incident);
+        // Flush now so @PreUpdate sets updatedAt before the response is built from this entity.
+        Incident saved = incidentRepository.saveAndFlush(incident);
         auditService.recordChanges(AuditAction.INCIDENT_ASSIGNED, id, before, AuditSnapshots.of(saved));
         return toResponse(saved);
     }
