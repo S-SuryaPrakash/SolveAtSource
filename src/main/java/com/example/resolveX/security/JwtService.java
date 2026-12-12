@@ -6,37 +6,47 @@ import java.util.UUID;
 
 import javax.crypto.SecretKey;
 
-import jakarta.annotation.PostConstruct;
-
 import org.springframework.stereotype.Service;
 
 import com.example.resolveX.config.JwtProperties;
 import com.example.resolveX.entity.User;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.DecodingException;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 
-/** Creates and validates ResolveX HS256 access tokens. */
+/**
+ * Issues and verifies ResolveX access tokens.
+ *
+ * <p>The settings are validated and the signing key and parser are built once, when the bean is
+ * created: invalid configuration stops startup, and the raw secret is not read again afterwards. The
+ * key stays private to this class, so nothing else in the application can mint tokens.</p>
+ */
 @Service
 public class JwtService {
 
     public static final String EMAIL_CLAIM = "email";
     public static final String ROLE_CLAIM = "role";
 
-    private final JwtProperties properties;
+    private static final int MIN_SECRET_BYTES = 32;
+
+    private final SecretKey signingKey;
+    private final String issuer;
+    private final long expiresInSeconds;
+    private final JwtParser parser;
 
     public JwtService(JwtProperties properties) {
-        this.properties = properties;
-    }
-
-    @PostConstruct
-    void validateConfiguration() {
-        signingKey();
-        requiredIssuer();
-        accessTokenExpiresInSeconds();
+        this.signingKey = signingKey(properties.secret());
+        this.issuer = requiredIssuer(properties.issuer());
+        this.expiresInSeconds = expiresInSeconds(properties.expirationMinutes());
+        // Immutable and thread-safe, so one instance serves every request.
+        this.parser = Jwts.parser()
+                .verifyWith(signingKey)
+                .requireIssuer(issuer)
+                .build();
     }
 
     public String generateAccessToken(User user) {
@@ -45,37 +55,28 @@ public class JwtService {
         }
 
         Instant issuedAt = Instant.now();
-        Instant expiresAt = issuedAt.plusSeconds(accessTokenExpiresInSeconds());
+        Instant expiresAt = issuedAt.plusSeconds(expiresInSeconds);
         return Jwts.builder()
-                .issuer(requiredIssuer())
+                .issuer(issuer)
                 .subject(user.getId().toString())
                 .claim(EMAIL_CLAIM, user.getEmail())
                 .claim(ROLE_CLAIM, user.getRole().name())
                 .issuedAt(Date.from(issuedAt))
                 .expiration(Date.from(expiresAt))
                 .id(UUID.randomUUID().toString())
-                .signWith(signingKey(), Jwts.SIG.HS256)
+                .signWith(signingKey, Jwts.SIG.HS256)
                 .compact();
     }
 
     public Claims parseAccessToken(String token) {
-        return Jwts.parser()
-                .verifyWith(signingKey())
-                .requireIssuer(requiredIssuer())
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
+        return parser.parseSignedClaims(token).getPayload();
     }
 
     public long accessTokenExpiresInSeconds() {
-        if (properties.expirationMinutes() <= 0) {
-            throw new IllegalStateException("JWT expiration must be greater than zero");
-        }
-        return Math.multiplyExact(properties.expirationMinutes(), 60L);
+        return expiresInSeconds;
     }
 
-    private SecretKey signingKey() {
-        String secret = properties.secret();
+    private static SecretKey signingKey(String secret) {
         if (secret == null || secret.isBlank()) {
             throw new IllegalStateException("JWT_SECRET must be configured");
         }
@@ -86,17 +87,23 @@ public class JwtService {
         } catch (DecodingException | IllegalArgumentException exception) {
             throw new IllegalStateException("JWT_SECRET must be Base64 encoded", exception);
         }
-        if (keyBytes.length < 32) {
-            throw new IllegalStateException("JWT_SECRET must contain at least 32 bytes");
+        if (keyBytes.length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException("JWT_SECRET must contain at least " + MIN_SECRET_BYTES + " bytes");
         }
         return Keys.hmacShaKeyFor(keyBytes);
     }
 
-    private String requiredIssuer() {
-        String issuer = properties.issuer();
+    private static String requiredIssuer(String issuer) {
         if (issuer == null || issuer.isBlank()) {
             throw new IllegalStateException("JWT issuer must be configured");
         }
         return issuer;
+    }
+
+    private static long expiresInSeconds(long expirationMinutes) {
+        if (expirationMinutes <= 0) {
+            throw new IllegalStateException("JWT expiration must be greater than zero");
+        }
+        return Math.multiplyExact(expirationMinutes, 60L);
     }
 }

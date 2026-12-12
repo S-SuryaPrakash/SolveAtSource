@@ -1,6 +1,7 @@
 package com.example.resolveX.security;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -158,14 +159,14 @@ class JwtServiceTests {
         assertThrows(IllegalArgumentException.class, () -> jwtService.parseAccessToken(""));
     }
 
-    // --- Configuration: refuse to start rather than run with weak or missing settings ---
+    // --- Configuration: the bean cannot be created, so the app refuses to start, with weak or missing settings ---
 
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"   ", "not base64 !!!"})
     void missingOrUnreadableSecretPreventsStartup(String secret) {
         IllegalStateException exception = assertThrows(IllegalStateException.class,
-                () -> service(secret, ISSUER, EXPIRATION_MINUTES).validateConfiguration());
+                () -> service(secret, ISSUER, EXPIRATION_MINUTES));
         assertTrue(exception.getMessage().startsWith("JWT_SECRET must"));
     }
 
@@ -174,22 +175,32 @@ class JwtServiceTests {
         String short31 = Base64.getEncoder().encodeToString(new byte[31]);
 
         IllegalStateException exception = assertThrows(IllegalStateException.class,
-                () -> service(short31, ISSUER, EXPIRATION_MINUTES).validateConfiguration());
+                () -> service(short31, ISSUER, EXPIRATION_MINUTES));
         assertTrue(exception.getMessage().contains("32 bytes"));
-        service(SECRET, ISSUER, EXPIRATION_MINUTES).validateConfiguration();
+        service(SECRET, ISSUER, EXPIRATION_MINUTES);
     }
 
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = "  ")
     void missingIssuerPreventsStartup(String issuer) {
-        assertThrows(IllegalStateException.class, () -> service(SECRET, issuer, EXPIRATION_MINUTES).validateConfiguration());
+        assertThrows(IllegalStateException.class, () -> service(SECRET, issuer, EXPIRATION_MINUTES));
     }
 
     @ParameterizedTest
     @ValueSource(longs = {0, -5})
     void nonPositiveExpirationPreventsStartup(long minutes) {
-        assertThrows(IllegalStateException.class, () -> service(SECRET, ISSUER, minutes).validateConfiguration());
+        assertThrows(IllegalStateException.class, () -> service(SECRET, ISSUER, minutes));
+    }
+
+    @Test
+    void settingsNeverPrintTheSecret() {
+        JwtProperties properties = new JwtProperties(SECRET, ISSUER, EXPIRATION_MINUTES);
+
+        assertFalse(properties.toString().contains(SECRET));
+        assertTrue(properties.toString().contains("secret=<redacted>"));
+        assertTrue(properties.toString().contains(ISSUER));
+        assertTrue(new JwtProperties(null, ISSUER, EXPIRATION_MINUTES).toString().contains("secret=<not set>"));
     }
 
     private static JwtService service(String secret, String issuer, long expirationMinutes) {
