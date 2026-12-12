@@ -42,6 +42,11 @@ server {
     ssl_session_tickets off;
     keepalive_timeout 30s;
 
+    # Plain HTTP sent to this TLS port (e.g. "localhost:8443" typed into a browser that assumes
+    # http:// for localhost) gets nginx's internal 497; redirect it like port 80 does instead of
+    # answering 400. Nothing is proxied over plain HTTP.
+    error_page 497 =301 https://$host:${HTTPS_PORT}$request_uri;
+
     # Empty by default: HSTS on "localhost" would force HTTPS for every local site. Set
     # HSTS_HEADER_VALUE="max-age=31536000; includeSubDomains" for real domains.
     add_header Strict-Transport-Security "${HSTS_HEADER_VALUE}" always;
