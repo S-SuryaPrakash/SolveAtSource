@@ -8,8 +8,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import static org.hamcrest.Matchers.hasItem;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.hamcrest.Matchers.not;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -22,7 +25,9 @@ import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -63,6 +68,9 @@ class UserManagementTests {
 
     @Autowired
     private JwtService jwtService;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private TestAccessTokens tokens;
     private String admin;
@@ -277,6 +285,78 @@ class UserManagementTests {
     }
 
     // --- Helpers ---
+
+    // --- Open incidents of users who can no longer hold them ---
+
+    @Test
+    void disablingAUserReturnsTheirOpenIncidentsToTheQueue() throws Exception {
+        User agent = tokens.user(UserRole.AGENT, "leaver");
+        long newIncident = createIncidentAs(agent, "New");
+        long inProgress = createIncidentAs(agent, "Work In Progress");
+        long closed = createIncidentAs(agent, "Closed");
+
+        updateUser(agent.getId(), updateJson("Leaver", "AGENT", false)).andExpect(status().isOk());
+
+        assertNull(assigneeOf(newIncident));
+        assertNull(assigneeOf(inProgress));
+        assertEquals(agent.getId(), assigneeOf(closed), "closed incidents keep who handled them");
+        assertEquals(List.of("ASSIGNEE_DISABLED", "ASSIGNEE_DISABLED"), releaseReasons(agent.getId()));
+        assertEquals(tokens.user(UserRole.ADMIN).getId(), jdbcTemplate.queryForObject(
+                "SELECT actor_user_id FROM audit_events WHERE action = 'INCIDENT_ASSIGNED' AND entity_id = ?",
+                Long.class, newIncident), "the release is attributed to the admin who disabled the user");
+    }
+
+    @Test
+    void movingAUserToViewerReleasesTheirOpenIncidentsButPromotionDoesNot() throws Exception {
+        User promoted = tokens.user(UserRole.AGENT, "promoted-agent");
+        long kept = createIncidentAs(promoted, "New");
+        updateUser(promoted.getId(), updateJson("Promoted", "INCIDENT_MANAGER", true)).andExpect(status().isOk());
+        assertEquals(promoted.getId(), assigneeOf(kept));
+
+        User demoted = tokens.user(UserRole.AGENT, "demoted-agent");
+        long released = createIncidentAs(demoted, "Solution Proposed");
+        updateUser(demoted.getId(), updateJson("Demoted", "VIEWER", true)).andExpect(status().isOk());
+        assertNull(assigneeOf(released));
+        assertEquals(List.of("ASSIGNEE_ROLE_CANNOT_HOLD_INCIDENTS"), releaseReasons(demoted.getId()));
+    }
+
+    @Test
+    void renamingAUserLeavesTheirIncidentsAlone() throws Exception {
+        User agent = tokens.user(UserRole.AGENT, "renamed-agent");
+        long incident = createIncidentAs(agent, "New");
+
+        updateUser(agent.getId(), updateJson("New name", "AGENT", true)).andExpect(status().isOk());
+
+        assertEquals(agent.getId(), assigneeOf(incident));
+        assertEquals(List.of(), releaseReasons(agent.getId()));
+    }
+
+    private long createIncidentAs(User agent, String status) throws Exception {
+        String json = "{\"title\":\"Assigned work\",\"description\":\"test\",\"status\":\"" + status
+                + "\",\"priority\":\"P3 - Medium\",\"category\":\"USERS\"}";
+        String body = mockMvc.perform(post("/incidents").header(HttpHeaders.AUTHORIZATION, tokens.bearer(agent))
+                .contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(body, "$.id")).longValue();
+    }
+
+    private ResultActions updateUser(long id, String json) throws Exception {
+        return mockMvc.perform(put("/users/" + id).header(HttpHeaders.AUTHORIZATION, admin)
+                .contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    private Long assigneeOf(long incidentId) {
+        return jdbcTemplate.queryForObject("SELECT assigned_to_user_id FROM incidents WHERE id = ?", Long.class,
+                incidentId);
+    }
+
+    /** Reasons recorded when incidents assigned to the user were released, oldest first. */
+    private List<String> releaseReasons(long userId) {
+        return jdbcTemplate.queryForList("SELECT details ->> 'reason' FROM audit_events"
+                + " WHERE action = 'INCIDENT_ASSIGNED' AND details ->> 'reason' IS NOT NULL"
+                + " AND (changes -> 'assignedToUserId' ->> 'from')::bigint = ? ORDER BY id", String.class, userId);
+    }
 
     private long createUser(String email, String role) throws Exception {
         String body = mockMvc.perform(post("/users").header(HttpHeaders.AUTHORIZATION, admin)

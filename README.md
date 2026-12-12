@@ -165,6 +165,12 @@ The first release should use controlled, administrator-only provisioning:
    matches.
 5. Disabling a user blocks future logins immediately. Per-request account-state
    checks also make a disabled account's previously issued token ineffective.
+6. Disabling a user, or moving them to VIEWER, returns their open incidents
+   (New, Work In Progress, Solution Proposed) to the unassigned queue in the same
+   change, so no work sits with an account nobody can act through. Each release
+   is audited as `INCIDENT_ASSIGNED` by the ADMIN, with the reason
+   (`ASSIGNEE_DISABLED` or `ASSIGNEE_ROLE_CANNOT_HOLD_INCIDENTS`). Closed and
+   Cancelled incidents keep their assignee as a record of who handled them.
 
 Public `POST /auth/register` should not be included initially. An incident tool
 typically has an identified workforce and should not allow anonymous internet

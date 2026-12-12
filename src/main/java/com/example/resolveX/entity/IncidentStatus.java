@@ -1,6 +1,7 @@
 package com.example.resolveX.entity;
 
 import java.util.Arrays;
+import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
@@ -29,6 +30,16 @@ public enum IncidentStatus {
                 .findFirst()
                 .orElseThrow(() -> new InvalidRequestException(
                         "status must be one of: New, Work In Progress, Solution Proposed, Closed, Cancelled"));
+    }
+
+    /** Still being worked on, so it needs someone able to work on it. */
+    public boolean isOpen() {
+        return this == NEW || this == WORK_IN_PROGRESS || this == SOLUTION_PROPOSED;
+    }
+
+    /** The statuses for which {@link #isOpen()} is true. */
+    public static List<IncidentStatus> openStatuses() {
+        return Arrays.stream(values()).filter(IncidentStatus::isOpen).toList();
     }
 
     @JsonValue

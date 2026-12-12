@@ -30,14 +30,21 @@ public class UserService {
     static final String RESERVED_ACCOUNT = "The Historical Import account is reserved and cannot be modified";
     static final String LAST_ADMIN = "At least one enabled ADMIN account must remain";
 
+    /** Audit reasons for returning a user's open incidents to the unassigned queue. */
+    static final String ASSIGNEE_DISABLED = "ASSIGNEE_DISABLED";
+    static final String ASSIGNEE_ROLE_CANNOT_HOLD_INCIDENTS = "ASSIGNEE_ROLE_CANNOT_HOLD_INCIDENTS";
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
+    private final IncidentService incidentService;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, AuditService auditService) {
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, AuditService auditService,
+            IncidentService incidentService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
+        this.incidentService = incidentService;
     }
 
     @Transactional(readOnly = true)
@@ -83,7 +90,9 @@ public class UserService {
      * Replaces a user's name, role, and enabled state.
      *
      * <p>Changes take effect on the user's next request, because the JWT filter reloads the
-     * account on every request.</p>
+     * account on every request. If the change means the user can no longer hold incidents
+     * (disabled, or moved to VIEWER), their open incidents return to the unassigned queue so
+     * supervisors can see and reassign them.</p>
      */
     @Transactional
     public UserResponse updateUser(Long id, UpdateUserRequest request) {
@@ -102,12 +111,22 @@ public class UserService {
         }
 
         Map<String, Object> before = AuditSnapshots.of(user);
+        boolean couldHoldIncidents = canHoldIncidents(user.isEnabled(), user.getRole());
         user.setName(request.name().trim());
         user.setRole(request.role());
         user.setEnabled(request.enabled());
         User saved = userRepository.saveAndFlush(user);
         auditService.recordChanges(AuditAction.USER_UPDATED, id, before, AuditSnapshots.of(saved));
+        if (couldHoldIncidents && !canHoldIncidents(saved.isEnabled(), saved.getRole())) {
+            // Otherwise their open incidents would sit with an account nobody can act through.
+            incidentService.releaseOpenAssignments(saved,
+                    saved.isEnabled() ? ASSIGNEE_ROLE_CANNOT_HOLD_INCIDENTS : ASSIGNEE_DISABLED);
+        }
         return UserResponse.from(saved);
+    }
+
+    private static boolean canHoldIncidents(boolean enabled, UserRole role) {
+        return enabled && role.canBeAssignedIncidents();
     }
 
     private User findUser(Long id) {

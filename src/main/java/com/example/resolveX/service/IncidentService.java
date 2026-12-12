@@ -11,6 +11,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.resolveX.dto.IncidentGroupResponse;
@@ -134,6 +135,27 @@ public class IncidentService {
         Incident saved = incidentRepository.saveAndFlush(existing);
         auditService.recordChanges(AuditAction.INCIDENT_UPDATED, id, before, AuditSnapshots.of(saved));
         return toResponse(saved);
+    }
+
+    /**
+     * Returns a user's open incidents to the unassigned queue, for when the account can no longer
+     * work on them (disabled, or moved to a role that cannot hold incidents). Closed and cancelled
+     * incidents keep their assignee as a record of who handled them. Each release is audited as a
+     * reassignment by the current actor, with the reason in the details.
+     *
+     * @return the number of incidents released
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int releaseOpenAssignments(User assignee, String reason) {
+        List<Incident> open = incidentRepository.lockByAssigneeAndStatusIn(assignee, IncidentStatus.openStatuses());
+        for (Incident incident : open) {
+            Map<String, Object> before = AuditSnapshots.of(incident);
+            incident.setAssignedTo(null);
+            Incident saved = incidentRepository.saveAndFlush(incident);
+            auditService.record(AuditAction.INCIDENT_ASSIGNED, saved.getId(),
+                    AuditSnapshots.diff(before, AuditSnapshots.of(saved)), Map.of("reason", reason));
+        }
+        return open.size();
     }
 
     /**
