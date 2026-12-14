@@ -1,5 +1,6 @@
 package com.example.resolveX.security;
 
+import static com.example.resolveX.support.IncidentVersions.currentVersion;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -154,7 +155,7 @@ class SecurityAuthorizationTests {
                 .andExpect(status().isForbidden())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(403));
-        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, viewer)
+        mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, viewer)
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
                 .andExpect(status().isForbidden());
         mockMvc.perform(delete("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, viewer))
@@ -167,7 +168,7 @@ class SecurityAuthorizationTests {
     void agentCanCreateAndUpdateIncidents() throws Exception {
         long id = createIncidentAs(UserRole.AGENT);
 
-        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.AGENT))
+        mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.AGENT))
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
                 .andExpect(status().isOk());
     }
@@ -207,7 +208,7 @@ class SecurityAuthorizationTests {
         User agent = tokens.user(UserRole.AGENT);
         long id = createIncidentAs(tokens.bearer(agent));
 
-        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.INCIDENT_MANAGER))
+        mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.INCIDENT_MANAGER))
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.assignedTo.id").value(agent.getId()));
@@ -265,11 +266,11 @@ class SecurityAuthorizationTests {
             long id = createIncidentAs(UserRole.AGENT);
             String bearer = tokens.bearer(supervisor);
 
-            mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, bearer)
+            mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, bearer)
                     .contentType(MediaType.APPLICATION_JSON).content(CANCELLED_JSON))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("Cancelled"));
-            mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, bearer)
+            mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, bearer)
                     .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("New"));
@@ -280,7 +281,7 @@ class SecurityAuthorizationTests {
     void agentCannotCancelEvenTheirOwnIncident() throws Exception {
         long id = createIncidentAs(UserRole.AGENT);
 
-        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.AGENT))
+        mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.AGENT))
                 .contentType(MediaType.APPLICATION_JSON).content(CANCELLED_JSON))
                 .andExpect(status().isForbidden());
         assertEquals(IncidentStatus.NEW, statusOf(id));
@@ -292,16 +293,16 @@ class SecurityAuthorizationTests {
         long own = createIncidentAs(tokens.bearer(agent));
         long unassigned = createIncidentAs(UserRole.ADMIN);
         for (long id : new long[] {own, unassigned}) {
-            mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.INCIDENT_MANAGER))
+            mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.INCIDENT_MANAGER))
                     .contentType(MediaType.APPLICATION_JSON).content(CANCELLED_JSON))
                     .andExpect(status().isOk());
         }
 
         // Reopening, editing, claiming, or releasing a cancelled incident are all supervisor decisions.
-        mockMvc.perform(put("/incidents/" + own).header(HttpHeaders.AUTHORIZATION, tokens.bearer(agent))
+        mockMvc.perform(put("/incidents/" + own).with(currentVersion(incidentRepository, own)).header(HttpHeaders.AUTHORIZATION, tokens.bearer(agent))
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(put("/incidents/" + unassigned).header(HttpHeaders.AUTHORIZATION, tokens.bearer(agent))
+        mockMvc.perform(put("/incidents/" + unassigned).with(currentVersion(incidentRepository, unassigned)).header(HttpHeaders.AUTHORIZATION, tokens.bearer(agent))
                 .contentType(MediaType.APPLICATION_JSON).content(CANCELLED_JSON))
                 .andExpect(status().isForbidden());
         assign(unassigned, agent.getId(), tokens.bearer(agent)).andExpect(status().isForbidden());
@@ -322,7 +323,7 @@ class SecurityAuthorizationTests {
     @Test
     void cancelledIncidentsCanBeFiltered() throws Exception {
         long id = createIncidentAs(UserRole.AGENT);
-        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.INCIDENT_MANAGER))
+        mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.INCIDENT_MANAGER))
                 .contentType(MediaType.APPLICATION_JSON).content(CANCELLED_JSON))
                 .andExpect(status().isOk());
 
@@ -371,7 +372,7 @@ class SecurityAuthorizationTests {
         User otherAgent = tokens.user(UserRole.AGENT, "other-agent");
         long id = createIncidentAs(tokens.bearer(otherAgent));
 
-        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.AGENT))
+        mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.AGENT))
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
                 .andExpect(status().isForbidden())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
@@ -382,7 +383,7 @@ class SecurityAuthorizationTests {
     void agentUpdatingUnassignedIncidentClaimsIt() throws Exception {
         long id = createIncidentAs(UserRole.ADMIN);
 
-        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.AGENT))
+        mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.AGENT))
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.assignedTo.id").value(tokens.user(UserRole.AGENT).getId()));
@@ -393,7 +394,7 @@ class SecurityAuthorizationTests {
         User agent = tokens.user(UserRole.AGENT);
         long id = createIncidentAs(tokens.bearer(agent));
 
-        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.ADMIN))
+        mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.ADMIN))
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.assignedTo.id").value(agent.getId()));

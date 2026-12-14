@@ -16,6 +16,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(name = "incidents")
@@ -55,6 +56,15 @@ public class Incident {
 
     @Column(nullable = false)
     private Instant updatedAt;
+
+    /**
+     * Optimistic-locking counter, raised by Hibernate on every change. Exposed to clients as the
+     * incident's ETag; an UPDATE or DELETE that finds a different version in the row fails instead of
+     * overwriting a change it has not seen.
+     */
+    @Version
+    @Column(nullable = false)
+    private long version;
 
     protected Incident() {
     }
@@ -165,5 +175,9 @@ public class Incident {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public long getVersion() {
+        return version;
     }
 }

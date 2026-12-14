@@ -662,6 +662,31 @@ and the token filter. A client still sending an expired or invalid token can
 therefore sign in again instead of getting `401`; the same token is still
 rejected on every protected route.
 
+### 9.1 Concurrent edits: ETag and If-Match
+
+Every incident has a `version` that goes up by one on each change (`@Version`,
+migration V12). Responses that return a single incident carry it as the `ETag`
+header, for example `ETag: "3"`, and every incident in a response has a
+`version` field, list results included.
+
+- `PUT /incidents/{id}` requires `If-Match` with the version the client last
+  read. Without the header the API returns `428 Precondition Required`. If the
+  incident has changed since, it returns `412 Precondition Failed` and changes
+  nothing; the client reloads the incident and tries again. This stops a full
+  edit from silently undoing a change the editor never saw.
+- `PUT /incidents/{id}/assignee` and `DELETE /incidents/{id}` accept `If-Match`
+  but do not require it: when it is sent it is checked in the same way.
+- Only a single version is accepted, written `"3"` or `3`. `*`, weak tags
+  (`W/"3"`) and lists are rejected with 400, because they would skip the check.
+- `GET /incidents/{id}` with `If-None-Match: "3"` returns `304 Not Modified`
+  while the incident is still at version 3.
+- Writes lock the incident's row before checking the version, so the check
+  cannot race. If some other write path ever changes a row between reading and
+  writing it, Hibernate's version check fails and the API returns `409 Conflict`.
+
+A browser frontend on another origin must be allowed to read `ETag` (CORS
+`Access-Control-Expose-Headers: ETag`) once CORS is configured.
+
 ## 10. Configuration, Docker, and Operational Security
 
 Add environment variables to `.env.example` only as safe placeholders:

@@ -12,6 +12,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import tools.jackson.core.JacksonException;
@@ -36,6 +37,28 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(UserConflictException.class)
     public ProblemDetail handleUserConflict(UserConflictException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
+    }
+
+    /** 412: the If-Match version is out of date. */
+    @ExceptionHandler(IncidentVersionMismatchException.class)
+    public ProblemDetail handleVersionMismatch(IncidentVersionMismatchException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_FAILED, exception.getMessage());
+    }
+
+    /** 428: the write must name the version it was based on. */
+    @ExceptionHandler(PreconditionRequiredException.class)
+    public ProblemDetail handlePreconditionRequired(PreconditionRequiredException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_REQUIRED, exception.getMessage());
+    }
+
+    /**
+     * 409: another transaction changed the row between this one reading and writing it (the @Version
+     * safety net for writes that did not lock the row first).
+     */
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    public ProblemDetail handleConcurrentChange(ObjectOptimisticLockingFailureException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "The record was changed by someone else at the same time; reload it and try again");
     }
 
     @ExceptionHandler(InvalidCredentialsException.class)

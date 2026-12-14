@@ -1,5 +1,6 @@
 package com.example.resolveX;
 
+import static com.example.resolveX.support.IncidentVersions.currentVersion;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -28,6 +29,7 @@ import org.springframework.web.context.WebApplicationContext;
 import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.repository.UserRepository;
 import com.example.resolveX.security.JwtService;
+import com.example.resolveX.repository.IncidentRepository;
 import com.example.resolveX.support.TestAccessTokens;
 
 import com.jayway.jsonpath.JsonPath;
@@ -43,6 +45,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -61,6 +64,9 @@ class ResolveXApplicationTests {
 
 	@Autowired
 	private WebApplicationContext context;
+
+	@Autowired
+	private IncidentRepository incidentRepository;
 
 	@Autowired
 	@Qualifier("springSecurityFilterChain")
@@ -108,7 +114,7 @@ class ResolveXApplicationTests {
 		assertSameTimestamps(created, getIncident(id));
 
 		Thread.sleep(5);
-		String updated = mockMvc.perform(put("/incidents/" + id).contentType(MediaType.APPLICATION_JSON)
+		String updated = mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"title":"Timestamp check","description":"after","status":"Work In Progress","priority":"P3 - Medium","category":"TIME"}
 						"""))
@@ -158,6 +164,104 @@ class ResolveXApplicationTests {
 					WHERE table_name = ? AND column_name IN ('created_at', 'updated_at')
 					""", String.class, table), table + " timestamps record their time zone");
 		}
+	}
+
+	@Test
+	void staleEditIsRefusedInsteadOfOverwritingSomeoneElsesChange() throws Exception {
+		String manager = new TestAccessTokens(userRepository, passwordEncoder, jwtService).bearer(UserRole.INCIDENT_MANAGER);
+		MvcResult created = mockMvc.perform(post("/incidents").contentType(MediaType.APPLICATION_JSON).content(VERSIONED_JSON))
+				.andExpect(status().isCreated())
+				.andExpect(header().string(HttpHeaders.ETAG, "\"0\""))
+				.andExpect(jsonPath("$.version").value(0))
+				.andReturn();
+		long id = ((Number) JsonPath.read(created.getResponse().getContentAsString(), "$.id")).longValue();
+
+		// Both people load version 0.
+		mockMvc.perform(get("/incidents/" + id)).andExpect(header().string(HttpHeaders.ETAG, "\"0\""));
+
+		// The admin saves first, which moves the incident to version 1.
+		mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.IF_MATCH, "\"0\"")
+				.contentType(MediaType.APPLICATION_JSON).content(VERSIONED_JSON.replace("P3 - Medium", "P1 - Critical")))
+				.andExpect(status().isOk())
+				.andExpect(header().string(HttpHeaders.ETAG, "\"1\""))
+				.andExpect(jsonPath("$.version").value(1));
+
+		// The manager's edit was made from version 0, so it must not silently undo the new priority.
+		mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, manager).header(HttpHeaders.IF_MATCH, "\"0\"")
+				.contentType(MediaType.APPLICATION_JSON).content(VERSIONED_JSON.replace("New", "Work In Progress")))
+				.andExpect(status().isPreconditionFailed())
+				.andExpect(jsonPath("$.detail").value("Incident " + id + " has changed since you loaded it (you have version 0, "
+						+ "the current version is 1); reload it and try again"));
+		mockMvc.perform(get("/incidents/" + id))
+				.andExpect(jsonPath("$.priority").value("P1 - Critical"))
+				.andExpect(jsonPath("$.status").value("New"));
+
+		// After reloading, the manager's edit goes through. Unquoted versions are accepted too.
+		mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, manager).header(HttpHeaders.IF_MATCH, "1")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(VERSIONED_JSON.replace("P3 - Medium", "P1 - Critical").replace("New", "Work In Progress")))
+				.andExpect(status().isOk())
+				.andExpect(header().string(HttpHeaders.ETAG, "\"2\""));
+	}
+
+	@Test
+	void updateMustNameTheVersionItWasBasedOn() throws Exception {
+		long id = createVersionedIncident();
+		mockMvc.perform(put("/incidents/" + id).contentType(MediaType.APPLICATION_JSON).content(VERSIONED_JSON))
+				.andExpect(status().isPreconditionRequired())
+				.andExpect(jsonPath("$.detail").value(containsString("If-Match is required")));
+		for (String unusable : List.of("*", "W/\"0\"", "\"0\", \"1\"", "abc", "\"0")) {
+			mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.IF_MATCH, unusable)
+					.contentType(MediaType.APPLICATION_JSON).content(VERSIONED_JSON))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.detail").value("If-Match must be the incident's ETag from your last read, for example \"3\""));
+		}
+		mockMvc.perform(get("/incidents/" + id)).andExpect(jsonPath("$.version").value(0));
+	}
+
+	@Test
+	void assignmentAndDeleteCheckIfMatchOnlyWhenItIsSent() throws Exception {
+		long agentId = new TestAccessTokens(userRepository, passwordEncoder, jwtService).user(UserRole.AGENT).getId();
+		long id = createVersionedIncident();
+
+		mockMvc.perform(put("/incidents/" + id + "/assignee").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"assigneeId\":" + agentId + "}"))
+				.andExpect(status().isOk())
+				.andExpect(header().string(HttpHeaders.ETAG, "\"1\""));
+		mockMvc.perform(put("/incidents/" + id + "/assignee").header(HttpHeaders.IF_MATCH, "\"0\"")
+				.contentType(MediaType.APPLICATION_JSON).content("{\"assigneeId\":null}"))
+				.andExpect(status().isPreconditionFailed());
+		mockMvc.perform(get("/incidents/" + id)).andExpect(jsonPath("$.assignedTo.id").value(agentId));
+
+		mockMvc.perform(delete("/incidents/" + id).header(HttpHeaders.IF_MATCH, "\"0\""))
+				.andExpect(status().isPreconditionFailed());
+		mockMvc.perform(get("/incidents/" + id)).andExpect(status().isOk());
+		mockMvc.perform(delete("/incidents/" + id).header(HttpHeaders.IF_MATCH, "\"1\""))
+				.andExpect(status().isNoContent());
+	}
+
+	@Test
+	void unchangedIncidentCanBeRevalidatedWithIfNoneMatch() throws Exception {
+		long id = createVersionedIncident();
+		mockMvc.perform(get("/incidents/" + id).header(HttpHeaders.IF_NONE_MATCH, "\"0\""))
+				.andExpect(status().isNotModified());
+		mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.IF_MATCH, "\"0\"")
+				.contentType(MediaType.APPLICATION_JSON).content(VERSIONED_JSON.replace("New", "Closed")))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/incidents/" + id).header(HttpHeaders.IF_NONE_MATCH, "\"0\""))
+				.andExpect(status().isOk())
+				.andExpect(header().string(HttpHeaders.ETAG, "\"1\""));
+	}
+
+	private static final String VERSIONED_JSON = """
+			{"title":"Version check","description":"lost update","status":"New","priority":"P3 - Medium","category":"VERSION"}
+			""";
+
+	private long createVersionedIncident() throws Exception {
+		String body = mockMvc.perform(post("/incidents").contentType(MediaType.APPLICATION_JSON).content(VERSIONED_JSON))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		return ((Number) JsonPath.read(body, "$.id")).longValue();
 	}
 
 	private String getIncident(long id) throws Exception {
@@ -271,7 +375,7 @@ class ResolveXApplicationTests {
 
 	@Test
 	void updateWithInvalidIdReturnsNotFoundWithInvalidIdMessage() throws Exception {
-		mockMvc.perform(put("/incident/999")
+		mockMvc.perform(put("/incident/999").header(HttpHeaders.IF_MATCH, "\"0\"")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"title\":\"Missing\",\"description\":\"Test\",\"status\":\"New\",\"priority\":\"P4 - Low\",\"category\":\"TEST\"}"))
 				.andExpect(status().isNotFound())

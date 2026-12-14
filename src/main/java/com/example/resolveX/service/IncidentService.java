@@ -26,6 +26,7 @@ import com.example.resolveX.entity.IncidentStatus;
 import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.exception.IncidentNotFoundException;
+import com.example.resolveX.exception.IncidentVersionMismatchException;
 import com.example.resolveX.exception.InvalidRequestException;
 import com.example.resolveX.repository.IncidentRepository;
 import com.example.resolveX.repository.UserRepository;
@@ -113,10 +114,14 @@ public class IncidentService {
      *
      * <p>Cancelling is a supervisor decision: an AGENT can neither set the Cancelled status nor
      * change a cancelled incident.</p>
+     *
+     * @param expectedVersion the version the caller last read; the update is refused (412) if the
+     *                        incident has changed since
      */
     @Transactional
-    public IncidentResponse updateIncident(Long id, IncidentRequest request, JwtPrincipal actor) {
+    public IncidentResponse updateIncident(Long id, long expectedVersion, IncidentRequest request, JwtPrincipal actor) {
         Incident existing = lockIncident(id);
+        requireVersion(existing, expectedVersion);
         Map<String, Object> before = AuditSnapshots.of(existing);
         if (!actor.role().supervisesIncidents()) {
             requireNotCancelled(existing);
@@ -168,10 +173,14 @@ public class IncidentService {
      * INCIDENT_MANAGER or AGENT. An AGENT may only claim an unassigned incident for themselves or
      * release an incident assigned to them; reassigning someone else's incident requires a
      * supervisor.</p>
+     *
+     * @param expectedVersion the version the caller last read, or {@code null} to assign whatever the
+     *                        current version is
      */
     @Transactional
-    public IncidentResponse assignIncident(Long id, Long assigneeId, JwtPrincipal actor) {
+    public IncidentResponse assignIncident(Long id, Long assigneeId, Long expectedVersion, JwtPrincipal actor) {
         Incident incident = lockIncident(id);
+        requireVersion(incident, expectedVersion);
         Map<String, Object> before = AuditSnapshots.of(incident);
         if (!actor.role().supervisesIncidents()) {
             requireNotCancelled(incident);
@@ -189,9 +198,11 @@ public class IncidentService {
         return toResponse(saved);
     }
 
+    /** @param expectedVersion the version the caller last read, or {@code null} to delete regardless */
     @Transactional
-    public void deleteIncident(Long id) {
+    public void deleteIncident(Long id, Long expectedVersion) {
         Incident incident = lockIncident(id);
+        requireVersion(incident, expectedVersion);
         // Keep the full record in the audit log: the row itself is gone after this.
         auditService.record(AuditAction.INCIDENT_DELETED, id, null, AuditSnapshots.of(incident));
         incidentRepository.delete(incident);
@@ -203,6 +214,16 @@ public class IncidentService {
 
     private Incident lockIncident(Long id) {
         return incidentRepository.lockById(id).orElseThrow(() -> new IncidentNotFoundException(id));
+    }
+
+    /**
+     * Refuses a write based on an out-of-date copy. The row is already locked, so the version cannot
+     * change between this check and the write.
+     */
+    private static void requireVersion(Incident incident, Long expectedVersion) {
+        if (expectedVersion != null && expectedVersion != incident.getVersion()) {
+            throw new IncidentVersionMismatchException(incident.getId(), expectedVersion, incident.getVersion());
+        }
     }
 
     private static void requireNotCancelled(Incident incident) {
@@ -335,6 +356,7 @@ public class IncidentService {
                 UserSummary.from(incident.getCreatedBy()),
                 UserSummary.from(incident.getAssignedTo()),
                 incident.getCreatedAt(),
-                incident.getUpdatedAt());
+                incident.getUpdatedAt(),
+                incident.getVersion());
     }
 }

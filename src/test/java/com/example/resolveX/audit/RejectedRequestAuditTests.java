@@ -1,5 +1,6 @@
 package com.example.resolveX.audit;
 
+import static com.example.resolveX.support.IncidentVersions.currentVersion;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -39,6 +40,7 @@ import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.repository.UserRepository;
 import com.example.resolveX.security.JwtService;
+import com.example.resolveX.repository.IncidentRepository;
 import com.example.resolveX.support.TestAccessTokens;
 import com.jayway.jsonpath.JsonPath;
 
@@ -74,6 +76,9 @@ class RejectedRequestAuditTests {
     private MockMvc mockMvc;
 
     @Autowired
+    private IncidentRepository incidentRepository;
+
+    @Autowired
     private UserRepository userRepository;
 
     @Autowired
@@ -105,7 +110,7 @@ class RejectedRequestAuditTests {
         long id = createIncident(tokens.bearer(tokens.user(UserRole.AGENT, "probe-owner")));
         User prober = tokens.user(UserRole.AGENT, "prober");
 
-        perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(prober))
+        perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, tokens.bearer(prober))
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
                 .andExpect(status().isForbidden());
 

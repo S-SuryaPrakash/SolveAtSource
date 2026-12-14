@@ -1,5 +1,6 @@
 package com.example.resolveX.audit;
 
+import static com.example.resolveX.support.IncidentVersions.currentVersion;
 import static org.hamcrest.Matchers.hasItem;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -33,6 +34,7 @@ import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.repository.UserRepository;
 import com.example.resolveX.security.JwtService;
+import com.example.resolveX.repository.IncidentRepository;
 import com.example.resolveX.support.TestAccessTokens;
 
 import com.jayway.jsonpath.JsonPath;
@@ -59,6 +61,9 @@ class AuditLogTests {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private IncidentRepository incidentRepository;
 
     @Autowired
     private UserRepository userRepository;
@@ -106,7 +111,7 @@ class AuditLogTests {
     void incidentUpdateRecordsOnlyChangedFields() throws Exception {
         long id = createIncident(admin);
 
-        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, admin)
+        mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, admin)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(INCIDENT_JSON.replace("\"New\"", "\"Work In Progress\"")))
                 .andExpect(status().isOk());
@@ -125,7 +130,7 @@ class AuditLogTests {
         User manager = tokens.user(UserRole.INCIDENT_MANAGER);
         long id = createIncident(admin);
 
-        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(manager))
+        mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, tokens.bearer(manager))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(INCIDENT_JSON.replace("\"New\"", "\"Cancelled\"")))
                 .andExpect(status().isOk());
@@ -141,7 +146,7 @@ class AuditLogTests {
     void updateThatChangesNothingIsNotRecorded() throws Exception {
         long id = createIncident(admin);
 
-        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, admin)
+        mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, admin)
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
                 .andExpect(status().isOk());
 
@@ -152,7 +157,7 @@ class AuditLogTests {
     void freeTextChangeIsRecordedWithoutItsContent() throws Exception {
         long id = createIncident(admin);
 
-        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, admin)
+        mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, admin)
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON.replace("original", "rewritten text")))
                 .andExpect(status().isOk());
 
@@ -174,7 +179,7 @@ class AuditLogTests {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         long id = ((Number) JsonPath.read(body, "$.id")).longValue();
-        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, admin)
+        mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, admin)
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON))
                 .andExpect(status().isOk());
         mockMvc.perform(delete("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, admin))
@@ -196,7 +201,7 @@ class AuditLogTests {
     void rejectedChangeLeavesNoAuditEntry() throws Exception {
         long id = createIncident(tokens.bearer(tokens.user(UserRole.AGENT, "audit-owner")));
 
-        mockMvc.perform(put("/incidents/" + id).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.AGENT))
+        mockMvc.perform(put("/incidents/" + id).with(currentVersion(incidentRepository, id)).header(HttpHeaders.AUTHORIZATION, tokens.bearer(UserRole.AGENT))
                 .contentType(MediaType.APPLICATION_JSON).content(INCIDENT_JSON.replace("original", "hijacked")))
                 .andExpect(status().isForbidden());
 
