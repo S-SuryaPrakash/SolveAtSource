@@ -7,8 +7,11 @@ import com.example.resolveX.entity.AuditAction;
 import com.example.resolveX.entity.AuditEntityType;
 import com.example.resolveX.entity.AuditEvent;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 public record AuditEventResponse(
         Long id,
+        @Schema(description = "When the action happened, in UTC", example = "2026-12-04T18:14:53.694324Z")
         Instant occurredAt,
         Long actorUserId,
         String actorEmail,

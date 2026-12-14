@@ -415,6 +415,10 @@ whatever zone the server or database runs in. The API returns them in UTC, for
 example `2026-12-04T18:14:53.694324Z`. Migration V11 converted the original
 `TIMESTAMP` columns, reading their existing values as UTC.
 
+The API never converts times to other zones. Clients convert them to the
+viewer's own time zone for display; in a browser, `new Date(value).toLocaleString()`
+does this.
+
 Use a `UserResponse` DTO that omits `password_hash`. Keep a separate
 `CreateUserRequest` and `UpdateUserRequest`; neither entity nor request should
 be returned directly from a controller.

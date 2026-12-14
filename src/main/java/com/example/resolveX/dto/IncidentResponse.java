@@ -5,6 +5,8 @@ import java.time.Instant;
 import com.example.resolveX.entity.IncidentPriority;
 import com.example.resolveX.entity.IncidentStatus;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 public record IncidentResponse(
         Long id,
         String title,
@@ -14,7 +16,9 @@ public record IncidentResponse(
         String category,
         UserSummary createdBy,
         UserSummary assignedTo,
+        @Schema(description = "When the incident was created, in UTC", example = "2026-12-04T18:14:53.694324Z")
         Instant createdAt,
+        @Schema(description = "When the incident was last changed, in UTC", example = "2026-12-04T18:14:53.694324Z")
         Instant updatedAt
 ) {
 }

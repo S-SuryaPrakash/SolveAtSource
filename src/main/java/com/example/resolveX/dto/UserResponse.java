@@ -5,6 +5,8 @@ import java.time.Instant;
 import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 /** Safe user representation for API responses; it deliberately excludes passwordHash. */
 public record UserResponse(
         Long id,
@@ -12,7 +14,9 @@ public record UserResponse(
         String email,
         UserRole role,
         boolean enabled,
+        @Schema(description = "When the account was created, in UTC", example = "2026-12-04T18:14:53.694324Z")
         Instant createdAt,
+        @Schema(description = "When the account was last changed, in UTC", example = "2026-12-04T18:14:53.694324Z")
         Instant updatedAt
 ) {
 

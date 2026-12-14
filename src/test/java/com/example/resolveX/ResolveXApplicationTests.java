@@ -1,5 +1,6 @@
 package com.example.resolveX;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -236,7 +237,10 @@ class ResolveXApplicationTests {
 		mockMvc.perform(get("/v3/api-docs"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.info.title").value("ResolveX Incident API"))
-				.andExpect(jsonPath("$.paths['/incidents']").exists());
+				.andExpect(jsonPath("$.paths['/incidents']").exists())
+				.andExpect(jsonPath("$.info.description").value(containsString("always UTC")))
+				.andExpect(jsonPath("$.components.schemas.IncidentResponse.properties.createdAt.example")
+						.value("2026-12-04T18:14:53.694324Z"));
 	}
 
 	@Test

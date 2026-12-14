@@ -21,13 +21,22 @@ public class OpenApiConfig {
     /** Name the operations' security requirements refer to. */
     public static final String BEARER_SCHEME = "bearerAuth";
 
+    /**
+     * The API's single time-zone rule: it never converts times for display, so every client shows the
+     * same moment in its own viewer's zone (in a browser, {@code new Date(value).toLocaleString()}).
+     */
+    static final String TIMESTAMP_NOTE = "**Timestamps** are always UTC, in ISO-8601 form ending in `Z` "
+            + "(for example `2026-12-04T18:14:53.694324Z`). The API does not convert them to other time zones; "
+            + "clients convert them to the viewer's own time zone for display.";
+
     @Bean
     OpenAPI resolveXOpenApi() {
         return new OpenAPI()
                 .info(new Info()
                         .title("ResolveX Incident API")
                         .version("v1")
-                        .description("API for creating, retrieving, filtering, sorting, grouping, updating, and deleting incidents.")
+                        .description("API for creating, retrieving, filtering, sorting, grouping, updating, and deleting incidents.\n\n"
+                                + TIMESTAMP_NOTE)
                         .license(new License().name("Internal use")))
                 .components(new Components().addSecuritySchemes(BEARER_SCHEME, new SecurityScheme()
                         .type(SecurityScheme.Type.HTTP)
