@@ -387,8 +387,8 @@ CREATE TABLE users (
     password_hash VARCHAR(255) NOT NULL,
     role VARCHAR(30) NOT NULL,
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMP(6) NOT NULL,
-    updated_at TIMESTAMP(6) NOT NULL,
+    created_at TIMESTAMP(6) WITH TIME ZONE NOT NULL,
+    updated_at TIMESTAMP(6) WITH TIME ZONE NOT NULL,
     CONSTRAINT uq_users_email UNIQUE (email),
     CONSTRAINT chk_users_role
         CHECK (role IN ('ADMIN', 'AGENT', 'VIEWER'))
@@ -408,6 +408,12 @@ CREATE INDEX idx_users_enabled ON users (enabled);
 | `enabled` | Allows an ADMIN to suspend access without deleting historical ownership. |
 | `created_at` | Account creation time. |
 | `updated_at` | Last account modification time. |
+
+All timestamps (`users`, `incidents`, `audit_events`) are stored as
+`TIMESTAMPTZ` and mapped to `java.time.Instant`, so they name an absolute moment
+whatever zone the server or database runs in. The API returns them in UTC, for
+example `2026-12-04T18:14:53.694324Z`. Migration V11 converted the original
+`TIMESTAMP` columns, reading their existing values as UTC.
 
 Use a `UserResponse` DTO that omits `password_hash`. Keep a separate
 `CreateUserRequest` and `UpdateUserRequest`; neither entity nor request should

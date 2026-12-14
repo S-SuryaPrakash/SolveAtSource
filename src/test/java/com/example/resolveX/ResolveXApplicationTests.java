@@ -5,12 +5,15 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
-import java.time.LocalDateTime;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -71,6 +74,9 @@ class ResolveXApplicationTests {
 	@Autowired
 	private JwtService jwtService;
 
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
+
 	/** Sends an ADMIN bearer token by default; role-specific rules are covered by SecurityAuthorizationTests. */
 	private MockMvc mockMvc;
 
@@ -107,8 +113,8 @@ class ResolveXApplicationTests {
 						"""))
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getContentAsString();
-		assertTrue(LocalDateTime.parse(text(updated, "updatedAt"))
-				.isAfter(LocalDateTime.parse(text(created, "updatedAt"))),
+		assertTrue(Instant.parse(text(updated, "updatedAt"))
+				.isAfter(Instant.parse(text(created, "updatedAt"))),
 				"an update moves updatedAt forward in its own response");
 		assertSameTimestamps(updated, getIncident(id));
 
@@ -118,9 +124,39 @@ class ResolveXApplicationTests {
 				.content("{\"assigneeId\":" + agentId + "}"))
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getContentAsString();
-		assertTrue(LocalDateTime.parse(text(assigned, "updatedAt"))
-				.isAfter(LocalDateTime.parse(text(updated, "updatedAt"))));
+		assertTrue(Instant.parse(text(assigned, "updatedAt"))
+				.isAfter(Instant.parse(text(updated, "updatedAt"))));
 		assertSameTimestamps(assigned, getIncident(id));
+	}
+
+	@Test
+	void timestampsAreStoredAndReturnedAsUtcInstants() throws Exception {
+		Instant before = Instant.now().truncatedTo(ChronoUnit.MICROS);
+		String created = mockMvc.perform(post("/incidents").contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"title":"Time zone check","description":"utc","status":"New","priority":"P3 - Medium","category":"TIME"}
+						"""))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		Instant after = Instant.now();
+
+		String createdAt = text(created, "createdAt");
+		assertTrue(createdAt.endsWith("Z"), "timestamps say which zone they are in: " + createdAt);
+		Instant createdInstant = Instant.parse(createdAt);
+		assertTrue(!createdInstant.isBefore(before) && !createdInstant.isAfter(after),
+				"createdAt is the real moment of creation, whatever the server's time zone: " + createdAt);
+
+		long id = ((Number) JsonPath.read(created, "$.id")).longValue();
+		OffsetDateTime stored = jdbcTemplate.queryForObject(
+				"SELECT created_at FROM incidents WHERE id = ?", OffsetDateTime.class, id);
+		assertEquals(createdInstant, stored.toInstant(), "the database holds the same instant the API returned");
+
+		for (String table : List.of("incidents", "users")) {
+			assertEquals(List.of("timestamp with time zone"), jdbcTemplate.queryForList("""
+					SELECT DISTINCT data_type FROM information_schema.columns
+					WHERE table_name = ? AND column_name IN ('created_at', 'updated_at')
+					""", String.class, table), table + " timestamps record their time zone");
+		}
 	}
 
 	private String getIncident(long id) throws Exception {

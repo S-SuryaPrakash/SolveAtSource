@@ -1,6 +1,6 @@
 package com.example.resolveX.entity;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
 import jakarta.persistence.Column;
@@ -51,10 +51,10 @@ public class Incident {
     private User assignedTo;
 
     @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @Column(nullable = false)
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 
     protected Incident() {
     }
@@ -69,7 +69,7 @@ public class Incident {
 
     @PrePersist
     protected void onCreate() {
-        LocalDateTime now = now();
+        Instant now = now();
         this.createdAt = now;
         this.updatedAt = now;
     }
@@ -80,11 +80,11 @@ public class Incident {
     }
 
     /**
-     * The current time at the column's precision (TIMESTAMP(6), microseconds), so the value held in
+     * The current time at the column's precision (TIMESTAMPTZ(6), microseconds), so the value held in
      * memory, and returned to the caller, is exactly the value stored.
      */
-    private static LocalDateTime now() {
-        return LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+    private static Instant now() {
+        return Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
     public Long getId() {
@@ -151,19 +151,19 @@ public class Incident {
         this.assignedTo = assignedTo;
     }
 
-    public LocalDateTime getCreatedAt() {
+    public Instant getCreatedAt() {
         return createdAt;
     }
 
-    public void setCreatedAt(LocalDateTime createdAt) {
+    public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
     }
 
-    public LocalDateTime getUpdatedAt() {
+    public Instant getUpdatedAt() {
         return updatedAt;
     }
 
-    public void setUpdatedAt(LocalDateTime updatedAt) {
+    public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
     }
 }

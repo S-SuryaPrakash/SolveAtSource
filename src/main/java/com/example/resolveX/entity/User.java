@@ -1,6 +1,6 @@
 package com.example.resolveX.entity;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 
@@ -46,10 +46,10 @@ public class User {
     private boolean enabled = true;
 
     @Column(nullable = false, updatable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @Column(nullable = false)
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 
     protected User() {
     }
@@ -63,7 +63,7 @@ public class User {
 
     @PrePersist
     protected void onCreate() {
-        LocalDateTime now = now();
+        Instant now = now();
         this.createdAt = now;
         this.updatedAt = now;
     }
@@ -74,11 +74,11 @@ public class User {
     }
 
     /**
-     * The current time at the column's precision (TIMESTAMP(6), microseconds), so the value held in
+     * The current time at the column's precision (TIMESTAMPTZ(6), microseconds), so the value held in
      * memory, and returned to the caller, is exactly the value stored.
      */
-    private static LocalDateTime now() {
-        return LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+    private static Instant now() {
+        return Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
     public Long getId() {
@@ -125,11 +125,11 @@ public class User {
         this.enabled = enabled;
     }
 
-    public LocalDateTime getCreatedAt() {
+    public Instant getCreatedAt() {
         return createdAt;
     }
 
-    public LocalDateTime getUpdatedAt() {
+    public Instant getUpdatedAt() {
         return updatedAt;
     }
 }

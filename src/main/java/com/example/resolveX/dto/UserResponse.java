@@ -1,6 +1,6 @@
 package com.example.resolveX.dto;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
@@ -12,8 +12,8 @@ public record UserResponse(
         String email,
         UserRole role,
         boolean enabled,
-        LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        Instant createdAt,
+        Instant updatedAt
 ) {
 
     public static UserResponse from(User user) {

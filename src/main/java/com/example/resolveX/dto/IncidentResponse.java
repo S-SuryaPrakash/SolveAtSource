@@ -1,6 +1,6 @@
 package com.example.resolveX.dto;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import com.example.resolveX.entity.IncidentPriority;
 import com.example.resolveX.entity.IncidentStatus;
@@ -14,7 +14,7 @@ public record IncidentResponse(
         String category,
         UserSummary createdBy,
         UserSummary assignedTo,
-        LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        Instant createdAt,
+        Instant updatedAt
 ) {
 }
