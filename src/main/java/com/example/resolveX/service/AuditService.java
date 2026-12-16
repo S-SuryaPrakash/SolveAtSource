@@ -89,6 +89,18 @@ public class AuditService {
                 null, details);
     }
 
+    /**
+     * Records a refused password change (wrong current password). Written in its own transaction so
+     * it is kept although the request fails; repeated failures may mean a stolen token is being used
+     * to guess the password.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordPasswordChangeFailed(User user) {
+        JwtPrincipal actor = currentActor();
+        save(AuditAction.PASSWORD_CHANGE_FAILED, user.getId(), actor == null ? null : actor.userId(),
+                actor == null ? null : actor.email(), null, Map.of("reason", "WRONG_CURRENT_PASSWORD"));
+    }
+
     /** Records that sign-in was throttled. Written once per limited key and window, not per request. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordLoginThrottled(String attemptedEmail, LoginRateLimiter.Scope scope) {

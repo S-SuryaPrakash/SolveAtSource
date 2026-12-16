@@ -154,6 +154,46 @@ class JwtAuthenticationFilterTests {
     }
 
     @Test
+    void tokenFromBeforeAPasswordChangeIsRejected() throws Exception {
+        JwtAuthenticationFilter filter = filter(new RestAuthenticationEntryPoint());
+        when(jwtService.parseAccessToken("signed-token")).thenReturn(validClaims());
+        User user = mock(User.class);
+        when(user.isEnabled()).thenReturn(true);
+        when(user.getSessionVersion()).thenReturn(1L);
+        when(userRepository.findById(42L)).thenReturn(Optional.of(user));
+        MockHttpServletRequest request = bearerRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertEquals(401, response.getStatus());
+        assertNull(chain.getRequest());
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+        verify(rejectedRequestAuditor).tokenRejected(same(request), same(TokenRejection.SESSION_ENDED), eq(42L));
+    }
+
+    @Test
+    void tokenWithoutASessionVersionIsRejected() throws Exception {
+        JwtAuthenticationFilter filter = filter(new RestAuthenticationEntryPoint());
+        Claims claims = Jwts.claims()
+                .subject("42")
+                .expiration(Date.from(Instant.now().plusSeconds(60)))
+                .add(JwtService.EMAIL_CLAIM, "admin@example.com")
+                .add(JwtService.ROLE_CLAIM, "ADMIN")
+                .build();
+        when(jwtService.parseAccessToken("signed-token")).thenReturn(claims);
+        MockHttpServletRequest request = bearerRequest();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, new MockFilterChain());
+
+        assertEquals(401, response.getStatus());
+        verifyNoInteractions(userRepository);
+        verify(rejectedRequestAuditor).tokenRejected(same(request), same(TokenRejection.INVALID_CLAIMS), isNull());
+    }
+
+    @Test
     void tokenForDeletedAccountIsRejected() throws Exception {
         JwtAuthenticationFilter filter = filter(authenticationEntryPoint);
         when(jwtService.parseAccessToken("signed-token")).thenReturn(validClaims());
@@ -271,6 +311,7 @@ class JwtAuthenticationFilterTests {
                 .expiration(Date.from(Instant.now().plusSeconds(60)))
                 .add(JwtService.EMAIL_CLAIM, "admin@example.com")
                 .add(JwtService.ROLE_CLAIM, "ADMIN")
+                .add(JwtService.SESSION_VERSION_CLAIM, 0)
                 .build();
     }
 }

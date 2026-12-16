@@ -41,6 +41,8 @@ public class RejectedRequestAuditor {
         WRONG_ISSUER,
         /** Signed and current, but required claims are missing or invalid. */
         INVALID_CLAIMS,
+        /** Valid token issued before the account's password was changed or reset. */
+        SESSION_ENDED,
         /** Valid token for an account that is disabled or no longer exists. */
         ACCOUNT_UNAVAILABLE
     }

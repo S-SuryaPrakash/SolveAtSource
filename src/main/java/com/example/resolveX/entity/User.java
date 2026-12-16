@@ -38,6 +38,13 @@ public class User {
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
+    /**
+     * Copied into every access token. A password change raises it, which ends every session that
+     * started before the change: the JWT filter rejects tokens that carry an older value.
+     */
+    @Column(name = "session_version", nullable = false)
+    private long sessionVersion;
+
     @Column(nullable = false, length = 30)
     @Enumerated(EnumType.STRING)
     private UserRole role;
@@ -107,6 +114,19 @@ public class User {
 
     public void setPasswordHash(String passwordHash) {
         this.passwordHash = passwordHash;
+    }
+
+    /**
+     * Replaces the password and signs the account out everywhere, so a token obtained before the
+     * change (perhaps by whoever learned the old password) stops working on its next use.
+     */
+    public void changePassword(String newPasswordHash) {
+        this.passwordHash = newPasswordHash;
+        this.sessionVersion++;
+    }
+
+    public long getSessionVersion() {
+        return sessionVersion;
     }
 
     public UserRole getRole() {

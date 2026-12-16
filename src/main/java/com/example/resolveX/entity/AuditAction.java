@@ -8,6 +8,12 @@ public enum AuditAction {
     INCIDENT_DELETED(AuditEntityType.INCIDENT),
     USER_CREATED(AuditEntityType.USER),
     USER_UPDATED(AuditEntityType.USER),
+    /** A user changed their own password; their other sessions were ended. */
+    PASSWORD_CHANGED(AuditEntityType.USER),
+    /** An ADMIN set a new password for another user, ending that user's sessions. */
+    PASSWORD_RESET(AuditEntityType.USER),
+    /** A password change was refused because the current password was wrong. */
+    PASSWORD_CHANGE_FAILED(AuditEntityType.USER),
     LOGIN_SUCCEEDED(AuditEntityType.USER),
     LOGIN_FAILED(AuditEntityType.USER),
     /** First sign-in attempt rejected by a rate limit in a window; later rejections are not recorded. */

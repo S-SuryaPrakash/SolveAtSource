@@ -30,6 +30,8 @@ public class JwtService {
 
     public static final String EMAIL_CLAIM = "email";
     public static final String ROLE_CLAIM = "role";
+    /** The account's session version when the token was issued; see {@link User#getSessionVersion()}. */
+    public static final String SESSION_VERSION_CLAIM = "sv";
 
     private static final int MIN_SECRET_BYTES = 32;
 
@@ -61,6 +63,7 @@ public class JwtService {
                 .subject(user.getId().toString())
                 .claim(EMAIL_CLAIM, user.getEmail())
                 .claim(ROLE_CLAIM, user.getRole().name())
+                .claim(SESSION_VERSION_CLAIM, user.getSessionVersion())
                 .issuedAt(Date.from(issuedAt))
                 .expiration(Date.from(expiresAt))
                 .id(UUID.randomUUID().toString())

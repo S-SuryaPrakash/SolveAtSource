@@ -98,20 +98,27 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         long userId;
+        long sessionVersion;
         try {
             userId = userIdFrom(claims);
+            sessionVersion = sessionVersionFrom(claims);
         } catch (JwtException | IllegalArgumentException exception) {
             reject(request, response, TokenRejection.INVALID_CLAIMS, null);
             return;
         }
 
-        Optional<JwtPrincipal> current = currentPrincipal(userId);
-        if (current.isEmpty()) {
+        Optional<User> account = userRepository.findById(userId).filter(User::isEnabled);
+        if (account.isEmpty()) {
             reject(request, response, TokenRejection.ACCOUNT_UNAVAILABLE, userId);
             return;
         }
+        if (account.get().getSessionVersion() != sessionVersion) {
+            // Issued before the password was last changed or reset.
+            reject(request, response, TokenRejection.SESSION_ENDED, userId);
+            return;
+        }
 
-        JwtPrincipal principal = current.get();
+        JwtPrincipal principal = principalOf(account.get());
         UsernamePasswordAuthenticationToken authentication =
                 new UsernamePasswordAuthenticationToken(
                         principal,
@@ -130,10 +137,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
      * Builds the principal from the current database state rather than the token claims, so that
      * disabling, deleting, or changing the role of an account takes effect on the very next request.
      */
-    private Optional<JwtPrincipal> currentPrincipal(long userId) {
-        return userRepository.findById(userId)
-                .filter(User::isEnabled)
-                .map(user -> new JwtPrincipal(user.getId(), user.getEmail(), user.getRole()));
+    private static JwtPrincipal principalOf(User user) {
+        return new JwtPrincipal(user.getId(), user.getEmail(), user.getRole());
+    }
+
+    /** The session version the token was issued for; tokens without one are rejected. */
+    private static long sessionVersionFrom(Claims claims) {
+        Object value = claims.get(JwtService.SESSION_VERSION_CLAIM);
+        if (!(value instanceof Integer || value instanceof Long)) {
+            throw new IllegalArgumentException("Access token session version is missing");
+        }
+        return ((Number) value).longValue();
     }
 
     /** Validates the required token claims and returns the user ID from the subject. */

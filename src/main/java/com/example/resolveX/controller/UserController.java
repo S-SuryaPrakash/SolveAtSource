@@ -10,16 +10,23 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import com.example.resolveX.dto.AssignableUserResponse;
+import com.example.resolveX.dto.AuthResponse;
+import com.example.resolveX.dto.ChangePasswordRequest;
 import com.example.resolveX.dto.CreateUserRequest;
+import com.example.resolveX.dto.ResetPasswordRequest;
 import com.example.resolveX.dto.UpdateUserRequest;
 import com.example.resolveX.dto.UserResponse;
+import com.example.resolveX.security.JwtPrincipal;
+import com.example.resolveX.service.PasswordService;
 import com.example.resolveX.service.UserService;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -29,18 +36,21 @@ import jakarta.validation.Valid;
 
 /**
  * User management, restricted to ADMIN in SecurityConfiguration, except the assignable-user
- * directory, which incident supervisors also need. Users are disabled rather than deleted because
- * incidents keep references to them.
+ * directory, which incident supervisors also need, and changing your own password, which every
+ * signed-in user can do. Users are disabled rather than deleted because incidents keep references
+ * to them.
  */
 @RestController
 @RequestMapping("/users")
-@Tag(name = "Users", description = "Administrator-only user provisioning and maintenance")
+@Tag(name = "Users", description = "User provisioning and maintenance (ADMIN), and changing your own password (any signed-in user)")
 public class UserController {
 
     private final UserService userService;
+    private final PasswordService passwordService;
 
-    public UserController(UserService userService) {
+    public UserController(UserService userService, PasswordService passwordService) {
         this.userService = userService;
+        this.passwordService = passwordService;
     }
 
     @GetMapping
@@ -93,5 +103,37 @@ public class UserController {
     })
     public UserResponse updateUser(@PathVariable Long id, @Valid @RequestBody UpdateUserRequest request) {
         return userService.updateUser(id, request);
+    }
+
+    @PutMapping("/me/password")
+    @Operation(summary = "Change your own password",
+            description = "Any signed-in user. Requires your current password. Every session you have open, including the "
+                    + "token used for this request, is signed out; the response carries a new access token to continue with. "
+                    + "Wrong current passwords count towards the same lockout as failed sign-ins.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Password changed; use the new access token from now on"),
+            @ApiResponse(responseCode = "400", description = "Current password is wrong, or the new password is invalid or unchanged", content = @Content),
+            @ApiResponse(responseCode = "409", description = "Your password was changed by someone else during the request", content = @Content),
+            @ApiResponse(responseCode = "429", description = "Too many wrong current passwords; retry after the Retry-After delay", content = @Content)
+    })
+    public AuthResponse changeOwnPassword(@Valid @RequestBody ChangePasswordRequest request,
+            @Parameter(hidden = true) @AuthenticationPrincipal JwtPrincipal principal) {
+        return passwordService.changeOwnPassword(principal, request);
+    }
+
+    @PutMapping("/{id}/password")
+    @Operation(summary = "Reset another user's password",
+            description = "ADMIN only. Sets a new password and signs the user out of every session; they sign in with the new "
+                    + "password next. Also clears their failed sign-in count. To change your own password, use PUT /users/me/password.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Password reset"),
+            @ApiResponse(responseCode = "400", description = "Request validation failed", content = @Content),
+            @ApiResponse(responseCode = "404", description = "User not found", content = @Content),
+            @ApiResponse(responseCode = "409", description = "Your own account, or the reserved Historical Import account", content = @Content)
+    })
+    public ResponseEntity<Void> resetPassword(@PathVariable Long id, @Valid @RequestBody ResetPasswordRequest request,
+            @Parameter(hidden = true) @AuthenticationPrincipal JwtPrincipal principal) {
+        passwordService.resetPassword(id, request, principal);
+        return ResponseEntity.noContent().build();
     }
 }

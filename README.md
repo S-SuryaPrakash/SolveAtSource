@@ -194,6 +194,28 @@ becomes a customer-facing product, with email verification and abuse controls.
   implementation can live at an API gateway, reverse proxy, or application
   layer; it must be in place before public exposure.
 
+### 4.2.1 Changing and resetting passwords
+
+- `PUT /users/me/password` (any signed-in user) takes `currentPassword` and
+  `newPassword`. The new password follows the provisioning rules (15+
+  characters, at most 72 bytes) and must differ from the current one. The
+  response is a sign-in response with a new access token.
+- A wrong current password returns 400 and is audited as
+  `PASSWORD_CHANGE_FAILED`. It counts towards the same per-account lockout as a
+  failed sign-in (5 per 15 minutes by default), so a stolen token cannot be used
+  to guess the password any faster than the sign-in form allows.
+- `PUT /users/{id}/password` (ADMIN) sets a new password for another user and
+  returns 204. It also clears that account's failed sign-in count. ADMINs use
+  the self-service endpoint for their own account, and the reserved Historical
+  Import account cannot be reset (both 409).
+- Every change or reset (`PASSWORD_CHANGED`, `PASSWORD_RESET` in the audit log,
+  never with the password) signs the account out everywhere. Each user has a
+  `session_version` (migration V13) that is copied into every access token as
+  the `sv` claim; a change raises it, and the JWT filter rejects tokens that
+  carry an older value (401, audited as `TOKEN_REJECTED` with reason
+  `SESSION_ENDED`). A counter is used rather than comparing timestamps because
+  token issue times only have one-second precision.
+
 ### 4.3 Login API
 
 Proposed public endpoint:

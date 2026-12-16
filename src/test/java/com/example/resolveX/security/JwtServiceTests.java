@@ -63,6 +63,8 @@ class JwtServiceTests {
         assertEquals("42", claims.getSubject());
         assertEquals("agent@example.com", claims.get(JwtService.EMAIL_CLAIM, String.class));
         assertEquals("AGENT", claims.get(JwtService.ROLE_CLAIM, String.class));
+        assertEquals(0, ((Number) claims.get(JwtService.SESSION_VERSION_CLAIM)).longValue(),
+                "tokens carry the account's session version so a password change can end them");
         assertEquals(Duration.ofMinutes(EXPIRATION_MINUTES),
                 Duration.between(claims.getIssuedAt().toInstant(), claims.getExpiration().toInstant()));
         assertEquals(EXPIRATION_MINUTES * 60, jwtService.accessTokenExpiresInSeconds());

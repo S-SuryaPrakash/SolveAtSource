@@ -62,7 +62,8 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.PUT, INCIDENT_ROUTES).hasAnyRole(ADMIN, INCIDENT_MANAGER, AGENT)
                         .requestMatchers(HttpMethod.DELETE, INCIDENT_ROUTES).hasRole(ADMIN)
 
-                        // User management. The assignable-user directory must precede the ADMIN-only rule.
+                        // User management. These two rules must precede the ADMIN-only rule.
+                        .requestMatchers(HttpMethod.PUT, "/users/me/password").authenticated()
                         .requestMatchers(HttpMethod.GET, "/users/assignable").hasAnyRole(ADMIN, INCIDENT_MANAGER)
                         .requestMatchers("/users/**").hasRole(ADMIN)
 
