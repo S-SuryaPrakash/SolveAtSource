@@ -19,6 +19,7 @@ import com.example.resolveX.security.JwtPrincipal;
 import com.example.resolveX.security.JwtService;
 import com.example.resolveX.security.LoginRateLimiter;
 import com.example.resolveX.security.PasswordPolicy;
+import com.example.resolveX.security.PasswordScreen;
 
 /**
  * Password changes by the account holder and resets by an administrator. Both end every existing
@@ -44,15 +45,18 @@ public class PasswordService {
     private final AuditService auditService;
     private final LoginRateLimiter loginRateLimiter;
     private final TransactionTemplate transactionTemplate;
+    private final PasswordScreen passwordScreen;
 
     public PasswordService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService,
-            AuditService auditService, LoginRateLimiter loginRateLimiter, TransactionTemplate transactionTemplate) {
+            AuditService auditService, LoginRateLimiter loginRateLimiter, TransactionTemplate transactionTemplate,
+            PasswordScreen passwordScreen) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.auditService = auditService;
         this.loginRateLimiter = loginRateLimiter;
         this.transactionTemplate = transactionTemplate;
+        this.passwordScreen = passwordScreen;
     }
 
     /**
@@ -80,6 +84,7 @@ public class PasswordService {
         if (request.newPassword().equals(request.currentPassword())) {
             throw new InvalidRequestException(SAME_PASSWORD);
         }
+        requireAcceptable(request.newPassword(), email);
         String newHash = passwordEncoder.encode(request.newPassword());
 
         User saved = transactionTemplate.execute(status -> {
@@ -110,6 +115,8 @@ public class PasswordService {
         if (actor.userId().equals(userId)) {
             throw new UserConflictException(USE_SELF_SERVICE);
         }
+        User target = userRepository.findById(userId).orElseThrow(() -> new UserNotFoundException(userId));
+        requireAcceptable(request.newPassword(), target.getEmail());
         String newHash = passwordEncoder.encode(request.newPassword());
 
         String email = transactionTemplate.execute(status -> {
@@ -123,5 +130,11 @@ public class PasswordService {
             return user.getEmail();
         });
         loginRateLimiter.recordSuccess(email);
+    }
+
+    private void requireAcceptable(String newPassword, String email) {
+        passwordScreen.problemWith(newPassword, email).ifPresent(problem -> {
+            throw new InvalidRequestException(problem);
+        });
     }
 }

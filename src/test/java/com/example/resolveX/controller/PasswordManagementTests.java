@@ -31,6 +31,7 @@ import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.repository.UserRepository;
 import com.example.resolveX.security.JwtService;
+import com.example.resolveX.security.PasswordScreen;
 import com.example.resolveX.support.TestAccessTokens;
 
 import com.jayway.jsonpath.JsonPath;
@@ -216,6 +217,32 @@ class PasswordManagementTests {
         resetPassword(admin, agentId, "too-short")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0]").value("newPassword: New password must be at least 15 characters"));
+    }
+
+    // --- Guessable passwords ---
+
+    @Test
+    void guessablePasswordsAreRefusedWhereverAPasswordIsSet() throws Exception {
+        String name = uniqueName();
+        User user = tokens.user(UserRole.AGENT, name);
+        String admin = tokens.bearer(UserRole.ADMIN);
+
+        changeOwnPassword(tokens.bearer(user), passwordOf(name), "iloveyouforever")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(PasswordScreen.BREACHED));
+        resetPassword(admin, user.getId(), "password12345678")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(PasswordScreen.PREDICTABLE));
+        String email = "casey.morgan." + name + "@test.resolvex.local";
+        mockMvc.perform(post("/users").header(HttpHeaders.AUTHORIZATION, admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Casey\",\"email\":\"" + email + "\",\"password\":\"casey.morgan." + name
+                        + "-2026\",\"role\":\"AGENT\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(PasswordScreen.CONTAINS_CONTEXT));
+
+        // Nothing was changed or created.
+        signInAttempt(user.getEmail(), passwordOf(name)).andExpect(status().isOk());
+        assertEquals(false, userRepository.findByEmail(email).isPresent());
     }
 
     // --- Helpers ---

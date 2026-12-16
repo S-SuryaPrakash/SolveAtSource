@@ -208,6 +208,15 @@ becomes a customer-facing product, with email verification and abuse controls.
   returns 204. It also clears that account's failed sign-in count. ADMINs use
   the self-service endpoint for their own account, and the reserved Historical
   Import account cannot be reset (both 409).
+- Wherever a password is set (account creation, self-service change, ADMIN
+  reset), `PasswordScreen` also refuses passwords that are easy to guess despite
+  their length (400, with the reason): ones in a bundled list of leaked
+  passwords (about 11,000 entries of 15+ characters from SecLists, see
+  `src/main/resources/security/breached-passwords.NOTICE.txt`); repetitive or
+  sequential ones (a repeated chunk, or a run such as `12345678` or `qwerty`
+  making up half the password); and ones containing the service name or the
+  user's email name. The list is bundled, so no part of a password leaves the
+  server. Sign-in is not affected, so existing passwords keep working.
 - Every change or reset (`PASSWORD_CHANGED`, `PASSWORD_RESET` in the audit log,
   never with the password) signs the account out everywhere. Each user has a
   `session_version` (migration V13) that is copied into every access token as

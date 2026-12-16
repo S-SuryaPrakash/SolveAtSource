@@ -18,9 +18,11 @@ import com.example.resolveX.dto.UserResponse;
 import com.example.resolveX.entity.AuditAction;
 import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
+import com.example.resolveX.exception.InvalidRequestException;
 import com.example.resolveX.exception.UserConflictException;
 import com.example.resolveX.exception.UserNotFoundException;
 import com.example.resolveX.repository.UserRepository;
+import com.example.resolveX.security.PasswordScreen;
 
 /** Administrator-only account provisioning and maintenance. */
 @Service
@@ -38,13 +40,15 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
     private final IncidentService incidentService;
+    private final PasswordScreen passwordScreen;
 
     public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, AuditService auditService,
-            IncidentService incidentService) {
+            IncidentService incidentService, PasswordScreen passwordScreen) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
         this.incidentService = incidentService;
+        this.passwordScreen = passwordScreen;
     }
 
     @Transactional(readOnly = true)
@@ -74,6 +78,9 @@ public class UserService {
         if (userRepository.existsByEmail(email)) {
             throw new UserConflictException(EMAIL_IN_USE);
         }
+        passwordScreen.problemWith(request.password(), email).ifPresent(problem -> {
+            throw new InvalidRequestException(problem);
+        });
 
         User user = new User(request.name().trim(), email, passwordEncoder.encode(request.password()), request.role());
         try {
