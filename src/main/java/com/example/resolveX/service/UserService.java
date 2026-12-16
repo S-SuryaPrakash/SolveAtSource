@@ -105,7 +105,10 @@ public class UserService {
     public UserResponse updateUser(Long id, UpdateUserRequest request) {
         // Lock enabled ADMIN rows before reading the target so concurrent demotions are serialized.
         List<User> enabledAdmins = userRepository.lockEnabledByRole(UserRole.ADMIN);
-        User user = findUser(id);
+        // Lock the target too: incident assignment takes a shared lock on the assignee's row, so an
+        // assignment in progress finishes first (and its incident is then released below), and one
+        // that starts later sees the new state and refuses.
+        User user = userRepository.lockById(id).orElseThrow(() -> new UserNotFoundException(id));
 
         if (User.HISTORICAL_IMPORT_EMAIL.equals(user.getEmail())) {
             throw new UserConflictException(RESERVED_ACCOUNT);

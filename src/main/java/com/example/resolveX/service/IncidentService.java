@@ -40,6 +40,10 @@ public class IncidentService {
     /** The only wildcard users type in searches; it matches any run of characters. */
     private static final char SEARCH_WILDCARD = '*';
 
+    static final String ASSIGNEE_CANNOT_HOLD_INCIDENTS =
+            "Assignee must be an enabled ADMIN, INCIDENT_MANAGER, or AGENT account";
+    static final String ACCOUNT_CANNOT_HOLD_INCIDENTS = "Your account can no longer be assigned incidents";
+
     private final IncidentRepository incidentRepository;
     private final UserRepository userRepository;
     private final AuditService auditService;
@@ -91,6 +95,9 @@ public class IncidentService {
         if (request != null && request.status() == IncidentStatus.CANCELLED) {
             throw new InvalidRequestException("A new incident cannot be created as Cancelled");
         }
+        if (actor.role() == UserRole.AGENT) {
+            requireActorCanHoldIncidents(actor);
+        }
         User creator = currentUser(actor);
         Incident incident = new Incident(
                 request == null || request.title() == null ? "" : request.title(),
@@ -120,6 +127,8 @@ public class IncidentService {
      */
     @Transactional
     public IncidentResponse updateIncident(Long id, long expectedVersion, IncidentRequest request, JwtPrincipal actor) {
+        // An agent's edit may claim the incident, so lock their account first (see lockIfCanHoldIncidents).
+        boolean actorCanHoldIncidents = actor.role().supervisesIncidents() || lockIfCanHoldIncidents(actor.userId());
         Incident existing = lockIncident(id);
         requireVersion(existing, expectedVersion);
         Map<String, Object> before = AuditSnapshots.of(existing);
@@ -129,6 +138,9 @@ public class IncidentService {
                 throw new AccessDeniedException("Only an ADMIN or INCIDENT_MANAGER can cancel an incident");
             }
             if (existing.getAssignedTo() == null) {
+                if (!actorCanHoldIncidents) {
+                    throw new AccessDeniedException(ACCOUNT_CANNOT_HOLD_INCIDENTS);
+                }
                 existing.setAssignedTo(currentUser(actor));
             } else if (!isAssignedTo(existing, actor)) {
                 throw new AccessDeniedException("Incident " + id + " is assigned to another user");
@@ -179,6 +191,9 @@ public class IncidentService {
      */
     @Transactional
     public IncidentResponse assignIncident(Long id, Long assigneeId, Long expectedVersion, JwtPrincipal actor) {
+        // Lock the new assignee before the incident (see lockIfCanHoldIncidents); the result is only
+        // acted on after the incident-level checks, so their errors keep precedence.
+        boolean assigneeCanHoldIncidents = assigneeId == null || lockIfCanHoldIncidents(assigneeId);
         Incident incident = lockIncident(id);
         requireVersion(incident, expectedVersion);
         Map<String, Object> before = AuditSnapshots.of(incident);
@@ -191,7 +206,10 @@ public class IncidentService {
                 throw new AccessDeniedException("Agents may only claim unassigned incidents or release their own");
             }
         }
-        incident.setAssignedTo(assigneeId == null ? null : assignableUser(assigneeId));
+        if (!assigneeCanHoldIncidents) {
+            throw new InvalidRequestException(ASSIGNEE_CANNOT_HOLD_INCIDENTS);
+        }
+        incident.setAssignedTo(assigneeId == null ? null : userRepository.getReferenceById(assigneeId));
         // Flush now so @PreUpdate sets updatedAt before the response is built from this entity.
         Incident saved = incidentRepository.saveAndFlush(incident);
         auditService.recordChanges(AuditAction.INCIDENT_ASSIGNED, id, before, AuditSnapshots.of(saved));
@@ -242,13 +260,30 @@ public class IncidentService {
         return incident.getAssignedTo() != null && actor.userId().equals(incident.getAssignedTo().getId());
     }
 
-    /** Only enabled accounts that can work on incidents may be assigned them. */
-    private User assignableUser(Long userId) {
-        return userRepository.findById(userId)
-                .filter(User::isEnabled)
-                .filter(user -> user.getRole().canBeAssignedIncidents())
-                .orElseThrow(() -> new InvalidRequestException(
-                        "Assignee must be an enabled ADMIN, INCIDENT_MANAGER, or AGENT account"));
+    /**
+     * Whether the account is, as of now, enabled with a role that can hold incidents; and keeps it
+     * that way until this transaction ends by holding a shared lock on its row.
+     *
+     * <p>Disabling a user, or moving them to VIEWER, locks the same row before returning their open
+     * incidents to the queue. So the two cannot interleave: a disable that is already in progress
+     * finishes first and this check sees it, and a disable that starts later waits, then releases
+     * the incident assigned here. Without the lock, an incident could be assigned to an account in
+     * the moment it was disabled and stay with an account nobody can act through.</p>
+     *
+     * <p>Callers take this lock before locking the incident, the same order as disabling (user, then
+     * their incidents), so the two never deadlock.</p>
+     */
+    private boolean lockIfCanHoldIncidents(Long userId) {
+        return userRepository.lockRoleIfEnabled(userId)
+                .map(UserRole::valueOf)
+                .filter(UserRole::canBeAssignedIncidents)
+                .isPresent();
+    }
+
+    private void requireActorCanHoldIncidents(JwtPrincipal actor) {
+        if (!lockIfCanHoldIncidents(actor.userId())) {
+            throw new AccessDeniedException(ACCOUNT_CANNOT_HOLD_INCIDENTS);
+        }
     }
 
 

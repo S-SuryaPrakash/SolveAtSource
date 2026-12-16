@@ -176,6 +176,11 @@ The first release should use controlled, administrator-only provisioning:
    is audited as `INCIDENT_ASSIGNED` by the ADMIN, with the reason
    (`ASSIGNEE_DISABLED` or `ASSIGNEE_ROLE_CANNOT_HOLD_INCIDENTS`). Closed and
    Cancelled incidents keep their assignee as a record of who handled them.
+   An assignment cannot slip in while an account is being disabled: assigning,
+   claiming, or an agent creating an incident holds a shared lock on the
+   assignee's row and re-checks the account, and disabling takes the same row
+   first. Whichever runs second sees the other's result, so an incident never
+   ends up with an account that is disabled.
 
 Public `POST /auth/register` should not be included initially. An incident tool
 typically has an identified workforce and should not allow anonymous internet
