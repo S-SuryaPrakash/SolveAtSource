@@ -892,6 +892,27 @@ Testing object-level authorization is mandatory: it is the safety net against
 the common API error of checking a role but not whether the caller is entitled to
 the particular record.
 
+### 12.1 Continuous integration and scanning
+
+- **CI** (`.github/workflows/ci.yml`) runs `./mvnw verify`, the whole test suite
+  including the PostgreSQL tests through Testcontainers, and checks that the
+  Docker image builds, on every push to `master` and every pull request. Test
+  reports are kept as an artifact for a week when a run fails.
+- **CodeQL** (`.github/workflows/codeql.yml`) scans the Java code with the
+  `security-extended` queries on pushes, pull requests, and weekly. Findings
+  appear under the repository's Security tab, Code scanning.
+- **Dependabot** (`.github/dependabot.yml`) opens weekly pull requests for Maven
+  dependencies (Spring Boot updates grouped into one), GitHub Actions, and the
+  Docker images in `Dockerfile` and `docker-compose.yml`; CI tests each one.
+- Workflow actions are pinned to commit SHAs, because a tag can be moved to
+  different code; Dependabot updates the pins.
+
+Two repository settings complete this (Settings, Code security): enable
+**Dependabot alerts** and **Dependabot security updates**, so known
+vulnerabilities raise pull requests straight away rather than at the weekly run;
+and leave CodeQL's **default setup** off, because this repository uses the
+workflow above (advanced setup) and the two cannot run together.
+
 ## 13. Deferred Decisions
 
 These features are intentionally deferred, not forgotten:

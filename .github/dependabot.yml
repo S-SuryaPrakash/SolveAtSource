@@ -1,0 +1,32 @@
+# Dependabot opens pull requests for dependency updates, which CI then tests. Security fixes are
+# raised as soon as an advisory is published once "Dependabot security updates" is enabled in the
+# repository settings; the weekly schedule below covers ordinary version updates.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # Spring Boot manages most dependency versions, so its updates arrive as one pull request.
+      spring-boot:
+        patterns:
+          - "org.springframework.boot*"
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+
+  # Base images in the Dockerfile (Maven build and Temurin runtime).
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+
+  # nginx and PostgreSQL images in docker-compose.yml.
+  - package-ecosystem: docker-compose
+    directory: "/"
+    schedule:
+      interval: weekly
