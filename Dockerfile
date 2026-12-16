@@ -12,7 +12,7 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.m2 mvn -B -q clean package -DskipTests
 
 # Stage 2: run only the packaged application with a smaller Java runtime image.
-FROM eclipse-temurin:21-jre-jammy
+FROM eclipse-temurin:22-jre-jammy
 
 # Run the API as an unprivileged user instead of root.
 RUN groupadd --system spring && useradd --system --gid spring spring
