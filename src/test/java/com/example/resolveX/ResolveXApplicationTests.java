@@ -20,6 +20,7 @@ import org.springframework.http.MediaType;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -45,6 +46,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -334,6 +336,20 @@ class ResolveXApplicationTests {
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.id").value(id));
 		}
+	}
+
+	@Test
+	void missingStaticResourceGetsTheUsualProblemResponse() throws Exception {
+		mockMvc.perform(get("/swagger-ui/"))
+				.andExpect(status().isNotFound())
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+				.andExpect(jsonPath("$.detail").value("No resource exists at this path"));
+	}
+
+	@Test
+	void springBootsDefaultInMemoryUserIsNotCreated() {
+		// Its random password would otherwise be printed in the startup log.
+		assertTrue(context.getBeansOfType(UserDetailsService.class).isEmpty());
 	}
 
 	@Test

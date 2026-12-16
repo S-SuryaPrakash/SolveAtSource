@@ -777,6 +777,10 @@ client --HTTPS--> nginx (8443; 8080 redirects) --edge--> app:8083 --backend (int
   therefore use the real client address, and clients cannot spoof it. On Docker
   Desktop every host connection arrives from Docker's gateway address, so locally all
   clients share one address; on a Linux host nginx sees real client addresses.
+- **Host in generated links:** nginx drops any `X-Forwarded-Host`,
+  `X-Forwarded-Prefix` or `Forwarded` header a client sends, so the host in
+  `Location` headers and the OpenAPI server URL comes from `Host` alone and a
+  client cannot make the application build links to another site.
 - **Edge protection:** a coarse per-address limit on `/auth/login` (2 requests/s,
   burst 10) and on the API (30/s, burst 60) in front of the application's own sign-in
   throttling; 64 KB request bodies; short client timeouts; `server_tokens off`.
