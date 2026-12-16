@@ -158,7 +158,12 @@ Spring Security. [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.o
 
 The first release should use controlled, administrator-only provisioning:
 
-1. A deployment bootstrap process creates the first ADMIN account securely.
+1. A deployment bootstrap process creates the first ADMIN account securely:
+   with `BOOTSTRAP_ADMIN_ENABLED=true` and no enabled ADMIN yet, the application
+   creates one from the `BOOTSTRAP_ADMIN_*` settings. The password must pass the
+   same rules as any new password (section 4.2.1), and the application refuses
+   to start if it is still a placeholder such as the `.env.example` value. Turn
+   bootstrap off again once the first ADMIN exists.
 2. An ADMIN creates, enables, disables, and assigns a role to later users.
 3. A user signs in through `POST /auth/login` with email and password.
 4. ResolveX issues an access token only for an enabled user whose password

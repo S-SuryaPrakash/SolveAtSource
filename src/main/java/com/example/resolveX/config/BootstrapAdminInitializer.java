@@ -1,5 +1,6 @@
 package com.example.resolveX.config;
 
+import java.util.List;
 import java.util.Locale;
 
 import org.slf4j.Logger;
@@ -15,26 +16,41 @@ import com.example.resolveX.entity.User;
 import com.example.resolveX.entity.UserRole;
 import com.example.resolveX.repository.UserRepository;
 import com.example.resolveX.security.PasswordPolicy;
+import com.example.resolveX.security.PasswordScreen;
 import com.example.resolveX.service.AuditService;
 import com.example.resolveX.service.AuditSnapshots;
 
-/** Creates the initial ADMIN account only when explicitly enabled by deployment configuration. */
+/**
+ * Creates the initial ADMIN account only when explicitly enabled by deployment configuration.
+ *
+ * <p>The bootstrap password must meet the same rules as any other new password, and the application
+ * refuses to start rather than create the most powerful account with a placeholder copied from
+ * {@code .env.example} or a password that is easy to guess.</p>
+ */
 @Component
 public class BootstrapAdminInitializer implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(BootstrapAdminInitializer.class);
 
+    /**
+     * Marks of a value that was never replaced, such as {@code .env.example}'s
+     * "replace-with-a-long-unique-password". Compared case-insensitively, ignoring separators.
+     */
+    private static final List<String> PLACEHOLDER_MARKERS = List.of("replacewith", "changeme", "placeholder", "yourpassword");
+
     private final BootstrapAdminProperties properties;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
+    private final PasswordScreen passwordScreen;
 
     public BootstrapAdminInitializer(BootstrapAdminProperties properties, UserRepository userRepository,
-            PasswordEncoder passwordEncoder, AuditService auditService) {
+            PasswordEncoder passwordEncoder, AuditService auditService, PasswordScreen passwordScreen) {
         this.properties = properties;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
+        this.passwordScreen = passwordScreen;
     }
 
     @Override
@@ -96,5 +112,17 @@ public class BootstrapAdminInitializer implements ApplicationRunner {
             throw new IllegalStateException("BOOTSTRAP_ADMIN_PASSWORD must be at least "
                     + PasswordPolicy.MIN_LENGTH + " characters and at most " + PasswordPolicy.MAX_BYTES + " bytes");
         }
+        if (isPlaceholder(password)) {
+            throw new IllegalStateException(
+                    "BOOTSTRAP_ADMIN_PASSWORD is still a placeholder value; set a long, unique password");
+        }
+        passwordScreen.problemWith(password, email).ifPresent(problem -> {
+            throw new IllegalStateException("BOOTSTRAP_ADMIN_PASSWORD is not acceptable: " + problem);
+        });
+    }
+
+    private static boolean isPlaceholder(String password) {
+        String letters = password.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
+        return PLACEHOLDER_MARKERS.stream().anyMatch(letters::contains);
     }
 }
