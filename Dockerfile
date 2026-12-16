@@ -1,5 +1,5 @@
 # Stage 1: compile the Spring Boot application with the Java version declared in pom.xml.
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM maven:3.10.0-eclipse-temurin-27 AS build
 
 # Keep all build files in an isolated directory inside the image.
 WORKDIR /build
