@@ -904,6 +904,10 @@ the particular record.
 - **Dependabot** (`.github/dependabot.yml`) opens weekly pull requests for Maven
   dependencies (Spring Boot updates grouped into one), GitHub Actions, and the
   Docker images in `Dockerfile` and `docker-compose.yml`; CI tests each one.
+  It does not propose a different Java version for the `eclipse-temurin` and
+  `maven` base images: the application targets Java 21, so changing it is done
+  by hand. Their tags float within Java 21 and Maven 3.9, so rebuilding the
+  image picks up the latest patch releases.
 - Workflow actions are pinned to commit SHAs, because a tag can be moved to
   different code; Dependabot updates the pins.
 

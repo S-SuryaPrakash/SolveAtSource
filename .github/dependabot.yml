@@ -24,6 +24,17 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    ignore:
+      # The application targets Java 21 (the LTS release named in pom.xml), so moving to another
+      # Java version is a deliberate change made by hand, not an automatic update. The tags are
+      # floating (21-jre-jammy, 3.9-eclipse-temurin-21), so every image build already picks up the
+      # latest Java 21 and Maven 3.9 patch releases.
+      - dependency-name: "eclipse-temurin"
+        update-types: ["version-update:semver-major"]
+      # In maven:<maven version>-eclipse-temurin-<java version>, Dependabot treats a Maven minor
+      # release as the update and swaps the Java version in the suffix along with it.
+      - dependency-name: "maven"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # nginx and PostgreSQL images in docker-compose.yml.
   - package-ecosystem: docker-compose
