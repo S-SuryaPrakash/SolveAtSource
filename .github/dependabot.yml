@@ -31,12 +31,13 @@ updates:
       # within the same tag are not affected by these rules.
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
-      # In maven:<maven version>-eclipse-temurin-<java version>, Dependabot treats a Maven minor
-      # release as the update and swaps the Java version in the suffix along with it. When a new
-      # Maven minor version ships, the old line's tags stop being rebuilt, so move the build image
-      # to the new line (still on Java 21) by hand.
+      # In maven:<maven version>-eclipse-temurin-<java version>, Dependabot reads a change of the
+      # Java suffix (21 -> 26) as a version update of "maven", and the update-type rules for major
+      # and minor did not stop it. Ignoring every tag change for this image keeps the build stage
+      # on Maven 3.10 with Java 21; move it to a new Maven line by hand when one is needed. Digest
+      # updates for the current tag still arrive as pull requests.
       - dependency-name: "maven"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
 
   # nginx and PostgreSQL images in docker-compose.yml.
   - package-ecosystem: docker-compose
