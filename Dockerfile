@@ -3,7 +3,7 @@
 # publisher rebuilds the tag (for example with a Java security patch), and CI tests it.
 
 # Stage 1: compile the Spring Boot application with the Java version declared in pom.xml.
-FROM maven:3.10-eclipse-temurin-26@sha256:69a6c37f0a91fca2c9d0cdd684c9c0ea7b1bc00d4196749c24440b2e02ad163d AS build
+FROM maven:3.10-eclipse-temurin-21@sha256:f730a52ec8fe6a7d1de467e7e06f5dc002691ef6c631ef6b7fb166f56b6e1ba2 AS build
 
 # Keep all build files in an isolated directory inside the image.
 WORKDIR /build
