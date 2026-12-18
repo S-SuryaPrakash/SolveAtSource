@@ -19,20 +19,22 @@ updates:
     schedule:
       interval: weekly
 
-  # Base images in the Dockerfile (Maven build and Temurin runtime).
+  # Base images in the Dockerfile (Maven build and Temurin runtime). They are pinned by digest, so
+  # a rebuilt image under the same tag (such as a Java 21 security patch) arrives as a pull request.
   - package-ecosystem: docker
     directory: "/"
     schedule:
       interval: weekly
     ignore:
       # The application targets Java 21 (the LTS release named in pom.xml), so moving to another
-      # Java version is a deliberate change made by hand, not an automatic update. The tags are
-      # floating (21-jre-jammy, 3.9-eclipse-temurin-21), so every image build already picks up the
-      # latest Java 21 and Maven 3.9 patch releases.
+      # Java version is a deliberate change made by hand, not an automatic update. Digest updates
+      # within the same tag are not affected by these rules.
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
       # In maven:<maven version>-eclipse-temurin-<java version>, Dependabot treats a Maven minor
-      # release as the update and swaps the Java version in the suffix along with it.
+      # release as the update and swaps the Java version in the suffix along with it. When a new
+      # Maven minor version ships, the old line's tags stop being rebuilt, so move the build image
+      # to the new line (still on Java 21) by hand.
       - dependency-name: "maven"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
@@ -41,3 +43,8 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    ignore:
+      # A new PostgreSQL major version cannot open the existing data directory; it needs a dump and
+      # restore or pg_upgrade, so it is planned by hand rather than merged as a routine update.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]

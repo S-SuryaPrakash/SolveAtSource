@@ -904,10 +904,14 @@ the particular record.
 - **Dependabot** (`.github/dependabot.yml`) opens weekly pull requests for Maven
   dependencies (Spring Boot updates grouped into one), GitHub Actions, and the
   Docker images in `Dockerfile` and `docker-compose.yml`; CI tests each one.
-  It does not propose a different Java version for the `eclipse-temurin` and
-  `maven` base images: the application targets Java 21, so changing it is done
-  by hand. Their tags float within Java 21 and Maven 3.9, so rebuilding the
-  image picks up the latest patch releases.
+  The two `Dockerfile` base images are pinned by digest (`tag@sha256:...`), so
+  every build uses exactly the recorded image; when the publisher rebuilds the
+  tag, for example with a Java security patch, Dependabot proposes the new
+  digest. It does not propose a different Java version for those images (the
+  application targets Java 21, so that change is made by hand), nor a new
+  PostgreSQL major version, which needs a dump and restore or `pg_upgrade`.
+  nginx and PostgreSQL are not pinned; `docker compose pull` fetches their
+  latest patch releases.
 - Workflow actions are pinned to commit SHAs, because a tag can be moved to
   different code; Dependabot updates the pins.
 
