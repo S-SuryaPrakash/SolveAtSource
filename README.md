@@ -907,7 +907,9 @@ the particular record.
   The two `Dockerfile` base images are pinned by digest (`tag@sha256:...`), so
   every build uses exactly the recorded image; when the publisher rebuilds the
   tag, for example with a Java security patch, Dependabot proposes the new
-  digest. It does not propose a different Java version for those images (the
+  digest. The build stage runs the Maven wrapper (`./mvnw`), as CI does, so the
+  image and CI always use the same Maven version. Dependabot does not propose a
+  different Java version for those images (the
   application targets Java 21, so that change is made by hand), nor a new
   PostgreSQL major version, which needs a dump and restore or `pg_upgrade`.
   nginx and PostgreSQL are not pinned; `docker compose pull` fetches their

@@ -19,25 +19,18 @@ updates:
     schedule:
       interval: weekly
 
-  # Base images in the Dockerfile (Maven build and Temurin runtime). They are pinned by digest, so
-  # a rebuilt image under the same tag (such as a Java 21 security patch) arrives as a pull request.
+  # Base images in the Dockerfile (Temurin JDK for the build, Temurin JRE at runtime). They are
+  # pinned by digest, so a rebuilt image under the same tag (such as a Java 21 security patch)
+  # arrives as a pull request. Maven itself comes from the wrapper, which the maven entry updates.
   - package-ecosystem: docker
     directory: "/"
     schedule:
       interval: weekly
     ignore:
       # The application targets Java 21 (the LTS release named in pom.xml), so moving to another
-      # Java version is a deliberate change made by hand, not an automatic update. Digest updates
-      # within the same tag are not affected by these rules.
+      # Java version is a deliberate change made by hand, not an automatic update.
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
-      # In maven:<maven version>-eclipse-temurin-<java version>, Dependabot reads a change of the
-      # Java suffix (21 -> 26) as a version update of "maven", and the update-type rules for major
-      # and minor did not stop it. Ignoring every tag change for this image keeps the build stage
-      # on Maven 3.10 with Java 21; move it to a new Maven line by hand when one is needed. Digest
-      # updates for the current tag still arrive as pull requests.
-      - dependency-name: "maven"
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
 
   # nginx and PostgreSQL images in docker-compose.yml.
   - package-ecosystem: docker-compose

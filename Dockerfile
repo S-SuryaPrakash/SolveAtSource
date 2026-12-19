@@ -3,17 +3,20 @@
 # publisher rebuilds the tag (for example with a Java security patch), and CI tests it.
 
 # Stage 1: compile the Spring Boot application with the Java version declared in pom.xml.
-FROM maven:3.10-eclipse-temurin-21@sha256:f730a52ec8fe6a7d1de467e7e06f5dc002691ef6c631ef6b7fb166f56b6e1ba2 AS build
+FROM eclipse-temurin:21-jdk-jammy@sha256:22f88be5b263ffcbe2e2d70eeea13478a6010736146194f0bfb7f68d91d5bbf1 AS build
 
 # Keep all build files in an isolated directory inside the image.
 WORKDIR /build
 
-# Copy the Maven descriptor and source, then create the executable JAR.
+# Build with the Maven wrapper, so the image and CI use the Maven version set in
+# .mvn/wrapper/maven-wrapper.properties. Copy the wrapper, descriptor and source.
+COPY mvnw ./
+COPY .mvn ./.mvn
 COPY pom.xml ./
 COPY src ./src
 
-# Cache Maven downloads between image builds without including them in the final image.
-RUN --mount=type=cache,target=/root/.m2 mvn -B -q clean package -DskipTests
+# Cache Maven and its downloads between image builds without including them in the final image.
+RUN --mount=type=cache,target=/root/.m2 sh ./mvnw -B -q clean package -DskipTests
 
 # Stage 2: run only the packaged application with a smaller Java runtime image.
 FROM eclipse-temurin:21-jre-jammy@sha256:c49679030e6d840bd2ec87f6f0fe4bef44f788db4b80128c2b09f71563aa1a7f
